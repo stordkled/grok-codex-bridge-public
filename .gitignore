@@ -1,0 +1,11 @@
+.bridge/
+bridge.config.json
+harnesses.json
+notify.key
+node_modules/
+*.log
+.env
+.env.*
+*.bak
+*.bak-*
+docs/wip/

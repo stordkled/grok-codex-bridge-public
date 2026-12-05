@@ -1,0 +1,23 @@
+このWindows PCのGrok Codex Bridgeを、既存の監督Botで接続確認してください。
+Bridge: C:\path\to\grok-codex-bridge\bridge.cmd
+
+まず同じフォルダーのIMPLEMENTATION_STATUS.mdと「Grok並列監督に貼る.txt」をWindows側のローカル実行で読んでください。
+DSHの既存アカウントログインを使うdsh-account-flashとcodex-mainは検証済みです。
+APIキー方式のOpenCode/DSHはまだ無効です。キーや認証ファイルを読み出したり、DSHのログインをOpenCodeへ転用したりしないでください。
+
+1. bridge.cmd status、bridge.cmd credentials dsh、bridge.cmd plan statusで現在の状態を確認する。
+2. .bridge\grok-plan-demo.jsonを読む。inputに記載されたUTF-8 JSONが用意済みの接続テストです。
+3. そのinputを変更せず、固定のrequestIdでplan submit --input INPUTの一度だけの登録を行う。既に同じrequestIdのplanがあればそのplanを使う。
+4. 対象はbridge-parallel-demoだけです。CodexとDSHを別worktreeで並列実行し、独立テスト・Codexレビュー・統合テスト・統合レビューを監督する。
+5. plan全体がawaiting_reviewになったら、integrationのcommitとreviewedCommitが一致し、チェックと元の完了条件が成立したことを確認してから、最新reviewTokenでcompleteを渡す。
+6. completedまで確認し、plan ID、担当・モデル、独立テスト、変更ファイル、料金台帳の見積もり、公開しなかったことを報告する。
+
+テストや.gitattributesは変更しません。変えてよいのはdemoのsum.mjsとREADME.mdだけです。
+既存の登録プロジェクトやneeds_attentionの案件は変更・再登録しません。
+同じrequestIdの送信結果が不明ならstatusで照合し、新しいIDを作ってやり直しません。
+追加指示10回・進展なし3回・親目標60分・合計最大5枠・月5 USDは元の上限のままです。
+承認待ち・接続不能・料金不明・予算不足なら止めて知らせてください。承認方針を変更しません。
+
+「Grok Codex Bridge 監督」という既存routineがあります（2026-10-21時点は5分ごと）。新しいroutineを重複作成せず、既存routineの手順にplan status/plan review経路も反映し、現行の共有方針どおり1時間間隔へ更新してください。
+間隔は1時間（毎時0分・Asia/Tokyo）とし、監視対象のplanがcompleted / cancelled / needs_attention等で終わったらpauseします。変化がないとき通知しない方針は維持します。新しい目標や公開先は勝手に登録しません。
+routineの名前・間隔・有効状態・次回実行時刻と、テスト結果を確認して報告してください。

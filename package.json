@@ -1,0 +1,19 @@
+{
+  "name": "grok-codex-bridge",
+  "version": "0.2.0",
+  "description": "Local Windows bridge that lets Grok Bot supervise Codex, DSH, and OpenCode.",
+  "private": true,
+  "type": "module",
+  "main": "bin/bridge.mjs",
+  "bin": {
+    "bridge": "bin/bridge.mjs"
+  },
+  "scripts": {
+    "start": "node bin/bridge.mjs start",
+    "stop": "node bin/bridge.mjs stop",
+    "doctor": "node bin/bridge.mjs doctor",
+    "status": "node bin/bridge.mjs status",
+    "help": "node bin/bridge.mjs help",
+    "test": "node --test test"
+  }
+}

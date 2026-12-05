@@ -1,0 +1,142 @@
+{
+  "designOnly": true,
+  "schemaVersion": "bridge.registry/v1",
+  "maxConcurrent": 5,
+  "harnesses": {
+    "codex": {
+      "enabled": false,
+      "adapter": "codex-app-server",
+      "module": "./adapters/codex-app-server/index.mjs",
+      "apiVersion": "bridge.harness/v1",
+      "versionPin": "REPLACE_WITH_VERIFIED_EXACT_VERSION",
+      "runtime": {
+        "kind": "windows-native",
+        "executable": "REPLACE_WITH_VERIFIED_CODEX_PATH"
+      }
+    },
+    "opencode-v2": {
+      "enabled": false,
+      "adapter": "opencode-v2",
+      "module": "./adapters/opencode-v2/index.mjs",
+      "apiVersion": "bridge.harness/v1",
+      "versionPin": "REPLACE_WITH_VERIFIED_EXACT_VERSION",
+      "runtime": {
+        "kind": "windows-native",
+        "executable": "REPLACE_WITH_VERIFIED_OPENCODE_PATH"
+      },
+      "options": {
+        "privateRuntimePerJob": true
+      }
+    },
+    "dsh": {
+      "enabled": false,
+      "adapter": "dsh",
+      "module": "./adapters/dsh/index.mjs",
+      "apiVersion": "bridge.harness/v1",
+      "versionPin": "REPLACE_WITH_VERIFIED_EXACT_VERSION",
+      "runtime": {
+        "kind": "windows-native",
+        "executable": "REPLACE_WITH_VERIFIED_DSH_PATH"
+      },
+      "options": {
+        "privateRuntimePerJob": true,
+        "profileRef": "bridge-dedicated"
+      }
+    }
+  },
+  "models": {
+    "codex-subscription": {
+      "provider": "codex-account",
+      "model": null,
+      "billing": "subscription",
+      "authRef": "codex-owner-login"
+    },
+    "deepseek-v41-flash": {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "expectedModelFamily": "DeepSeek-V4.1-Flash",
+      "billing": "api",
+      "authRef": "deepseek-bridge-key",
+      "budgetPool": "deepseek-monthly"
+    },
+    "opencode-deepseek-free": {
+      "provider": "opencode",
+      "model": "deepseek-v4.1-flash-free",
+      "billing": "free"
+    },
+    "deepseek-flash-owner-login": {
+      "provider": "deepseek",
+      "model": "deepseek-flash",
+      "billing": "api",
+      "authRef": "dsh-owner-login",
+      "budgetPool": "deepseek-monthly"
+    }
+  },
+  "workers": {
+    "codex-main": {
+      "harness": "codex",
+      "modelProfile": "codex-subscription",
+      "policyRef": "registered-worktree"
+    },
+    "opencode-flash": {
+      "harness": "opencode-v2",
+      "modelProfile": "deepseek-v41-flash",
+      "policyRef": "registered-worktree"
+    },
+    "dsh-flash": {
+      "harness": "dsh",
+      "modelProfile": "deepseek-v41-flash",
+      "policyRef": "registered-worktree"
+    },
+    "opencode-free": {
+      "harness": "opencode-v2",
+      "modelProfile": "opencode-deepseek-free",
+      "policyRef": "registered-worktree"
+    },
+    "dsh-account-flash": {
+      "harness": "dsh",
+      "modelProfile": "deepseek-flash-owner-login",
+      "policyRef": "registered-worktree",
+      "delegation": {
+        "worker": "opencode-free",
+        "maxChildren": 5
+      }
+    }
+  },
+  "roles": {
+    "light": {
+      "default": "dsh-account-flash"
+    },
+    "complex": {
+      "default": "dsh-account-flash"
+    },
+    "review": {
+      "default": "codex-main"
+    },
+    "integrate": {
+      "default": "codex-main"
+    }
+  },
+  "budgetPools": {
+    "deepseek-monthly": {
+      "currency": "USD",
+      "amount": 5,
+      "period": "calendar-month",
+      "timezone": "Asia/Tokyo",
+      "autoTopUp": false
+    }
+  },
+  "limits": {
+    "maxFollowups": 10,
+    "maxNoProgress": 3,
+    "maxMinutes": 60
+  },
+  "notes": [
+    "Design example only; not loaded by the current Bridge.",
+    "No adapter modules in this example have been implemented yet.",
+    "Replace placeholders and verify capabilities before enabling a harness.",
+    "OpenCode and DSH share one DeepSeek budget pool.",
+    "DSH is not silently added to routing or used as an automatic paid fallback.",
+    "Authentication values are resolved locally by authRef and never stored here."
+  ]
+}

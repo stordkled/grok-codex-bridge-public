@@ -1,0 +1,5 @@
+{
+  "requestId": "demo-first-test",
+  "project": "demo",
+  "goal": "sum.mjs の sum(a,b) を加算として修正し、既存の sum.test.mjs が全件成功することを確認してください。テストを書き換えず、他の機能は追加しないでください。commit・push・公開はしないでください。"
+}

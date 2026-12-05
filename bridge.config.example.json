@@ -1,0 +1,99 @@
+{
+  "maxConcurrent": 8,
+  "limits": {
+    "maxFollowups": 10,
+    "maxNoProgress": 3,
+    "maxMinutes": 480,
+    "maxAutoRetries": 2,
+    "maxFollowupExtensions": 2,
+    "followupExtension": 3,
+    "maxRateLimitResumes": 3,
+    "maxRateLimitWaitMinutes": 360,
+    "maxCheckAutoContinues": 2
+  },
+  "daemon": { "heartbeatMs": 15000, "staleMs": 90000, "autoRestart": true },
+  "maintenance": { "archiveAfterDays": 7, "logMaxBytes": 10485760, "logKeep": 5 },
+  "policy": { "autoContinue": { "enabled": true, "maxPerTask": 4, "maxPerPlan": 12, "sameFailureLimit": 2 } },
+  "billing": { "mode": "observe" },
+  "codex": { "executable": "auto", "model": null },
+  "projects": {
+    "demo": {
+      "root": "./examples/demo",
+      "checks": [{ "command": "$node", "args": ["--test", "sum.test.mjs"] }],
+      "checkEnv": { "GENAI_ENV_FILE": { "emptyFile": true } },
+      "publish": {
+        "enabled": false,
+        "verify": { "command": "$node", "args": ["-e", "process.exit(0)"] }
+      }
+    }
+  },
+  "_examples": {
+    "_comment": "JSON has no comments. Keys named _comment are documentation and are not read. Copy genai-studio under projects only after its root exists. bridge init ignores _examples.",
+    "genai-studio": {
+      "_comment": "One-command deploy. Copies files without reading them, fast-forwards only, restarts from a clean environment, then checks health and database invariants. A failed verify resets HEAD, restores the db files, and restarts once.",
+      "root": "C:/path/to/genai-studio",
+      "checks": [{ "command": "$node", "args": ["--test", "test/acceptance.test.mjs"] }],
+      "knownFailures": ["tests/video-analysis-archive.test.mjs"],
+      "checkEnv": { "GENAI_ENV_FILE": { "emptyFile": true } },
+      "publish": { "enabled": false, "verify": { "command": "$node", "args": ["scripts/verify-deploy.mjs"] } },
+      "deploy": {
+        "backup": {
+          "_comment": "{desktop} is the user Desktop, {project} and {name} are the project id, {date} is YYYYMMDD. .env is copied, never read.",
+          "files": [".env", "app.db", "app.db-wal", "app.db-shm"],
+          "destination": "{desktop}/bak/{project}-{date}"
+        },
+        "branch": "main",
+        "ffOnly": true,
+        "preChecks": true,
+        "restart": {
+          "_comment": "PowerShell 5. The child receives only an allowlisted environment, then GENAI_ENV_FILE is removed so a test env file cannot be inherited.",
+          "unsetEnv": ["GENAI_ENV_FILE"],
+          "commands": [
+            { "command": "powershell.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "stop.ps1"] },
+            { "command": "powershell.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start.ps1"] }
+          ]
+        },
+        "verify": {
+          "_comment": "HTTP checks record status and boolean fields only. sqlite queries must be a single SELECT or PRAGMA user_version and must match the pre-deploy number.",
+          "timeoutMs": 5000,
+          "retries": 3,
+          "http": [
+            { "url": "http://127.0.0.1:8000/api/health", "expectStatus": 200 },
+            { "url": "http://127.0.0.1:5173/", "expectStatus": 200 },
+            { "url": "http://127.0.0.1:8000/api/settings/secrets", "expectStatus": 200, "jsonPath": "keys",
+              "expect": { "match": "name", "names": ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "field": "set", "equals": true } }
+          ],
+          "sqlite": [
+            { "file": "app.db", "query": "SELECT COUNT(*) FROM cost_events" },
+            { "file": "app.db", "query": "SELECT SUM(amount) FROM cost_events" },
+            { "file": "app.db", "query": "PRAGMA user_version" }
+          ]
+        },
+        "rollback": true
+      },
+      "planTemplate": {
+        "_comment": "Defaults for bridge.cmd plan quick and for fields a submitted plan omits. Explicit plan fields win. constraints is appended to every task goal.",
+        "worker": "claude-code",
+        "reviewer": "codex-main",
+        "integrator": "codex-main",
+        "branch": "main",
+        "maxMinutes": 240,
+        "runtimeAccess": false,
+        "deployOnComplete": false,
+        "maxFollowupExtensions": 2,
+        "followupExtension": 3,
+        "constraints": "No live paid API calls in tests. Isolate GENAI_ENV_FILE and never read the real .env. Every paid provider goes through the monthly spend stop. Never commit .env. Face-swap and reference sources may use only master characters or library images. Library delete is soft-hide only."
+      }
+    },
+    "notify": {
+      "_comment": "Optional. Move this object to the top level to enable it. The key file is read only when sending and is never logged. .bridge/ is gitignored.",
+      "webhook": {
+        "url": "http://127.0.0.1:9/bridge",
+        "keyFile": ".bridge/notify.key",
+        "keyHeader": "Authorization",
+        "keyPrefix": "Bearer ",
+        "events": ["plan_started", "task_awaiting_review", "plan_awaiting_complete", "needs_attention", "paused_rate_limit", "resumed", "plan_completed", "plan_cancelled", "deploy_succeeded", "deploy_failed", "daemon_restarted", "auto_continue"]
+      }
+    }
+  }
+}
