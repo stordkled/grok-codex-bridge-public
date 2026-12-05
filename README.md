@@ -372,3 +372,7 @@ strictにすると従来どおり、残額不足・使用量不明の有料リ�
 - [Grok BotのクラウドとローカルPC](https://docs.x.ai/grok-bot/computer-and-apps)
 - [Grok Botのローカル実行許可](https://docs.x.ai/grok-bot/approvals-security-and-privacy)
 - [Grok BotのSkills and routines](https://docs.x.ai/grok-bot/skills-routines-and-automations)
+
+## License
+
+MIT License です。著作権表示は [LICENSE](LICENSE) を参照してください。

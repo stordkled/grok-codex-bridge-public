@@ -3,6 +3,7 @@
   "version": "0.2.0",
   "description": "Local Windows bridge that lets Grok Bot supervise Codex, DSH, and OpenCode.",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "main": "bin/bridge.mjs",
   "bin": {
