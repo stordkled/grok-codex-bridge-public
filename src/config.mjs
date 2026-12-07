@@ -173,15 +173,16 @@ export function endpoint(home) {
 }
 export function redact(text) {
   return String(text ?? '')
+    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED PRIVATE KEY]')
     .replace(/(?:sk-|xai-)[a-zA-Z0-9_-]{12,}/g, '[REDACTED]')
-    .replace(/\b(?:AIza[\w-]{20,}|AQ\.[\w-]{24,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g, '[REDACTED]')
+    .replace(/\b(?:AIza[\w-]{20,}|AQ\.[\w-]{24,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[A-Za-z0-9-]{10,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g, '[REDACTED]')
     .replace(/(Bearer\s+)[^\s"']+/gi, '$1[REDACTED]')
-    .replace(/((?:api[_-]?key|access[_-]?token|refresh[_-]?token|password)\s*["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]');
+    .replace(/((?:x-dsh-auth-token|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|password)\s*["']?\s*[:=]\s*["']?)[^\s"',}]+/gi, '$1[REDACTED]');
 }
 export function sanitize(value) {
   if (typeof value === 'string') return redact(value).slice(-32000);
   if (Array.isArray(value)) return value.slice(0, 100).map(sanitize);
   if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).slice(0, 1000)
-    .map(([key, item]) => [key, /^(?:access_token|refresh_token|api_key|password)$/i.test(key) ? '[REDACTED]' : sanitize(item)]));
+    .map(([key, item]) => [key, /^(?:access_token|refresh_token|api_key|password|x-api-key|x-dsh-auth-token|authorization)$/i.test(key) ? '[REDACTED]' : sanitize(item)]));
   return value;
 }

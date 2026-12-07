@@ -42,7 +42,8 @@ export function normalizeRuntimeCommand(command, label = 'project') {
     }
   }
   if (/^(?:bash|sh|zsh|pwsh|powershell|cmd|eval|source|invoke-expression|iex|cd|pushd)(?:\.exe)?$/i.test(args[0]) ||
-      args.slice(1).some(arg => /^(?:-[ecp]|--(?:eval|print)(?:=|$)|-(?:command|encodedcommand|enc)(?:=|$))/i.test(arg))) {
+      args.slice(1).some(arg => /^(?:-[ecp]|--(?:eval|print|require|import|loader)(?:=|$)|-(?:command|encodedcommand|enc)(?:=|$))/i.test(arg)) ||
+      (/^(?:node|deno|bun)(?:\.exe)?$/i.test(args[0]) && args.slice(1).some(arg => /^-r$/i.test(arg)))) {
     throw new Error(label + ': runtimeAccess commands must not evaluate inline code or change the working directory');
   }
   return value;
@@ -201,10 +202,18 @@ export function localhostCommandLines(root, policy, shell = 'bash') {
 }
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]', '::1']);
-const PRIVATE_HOST = /^(?:localhost|\[?::1\]?|0\.0\.0\.0|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|\[?fe80:)/i;
+const PRIVATE_HOST = /^(?:localhost|0\.|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|(?:\d+|0x[0-9a-f]+)|0\d+\.|::|::1|::ffff:|0:0:0:0:0:0:0:(?:0|1)|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:)$/i;
+const PRIVATE_PREFIX = /^(?:localhost|0\.|127\.|10\.|192\.168\.|169\.254\.|172\.(?:1[6-9]|2\d|3[01])\.|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7])\.|fe[89ab][0-9a-f]:|f[cd][0-9a-f]{2}:|::ffff:)/i;
 
 export function isPrivateHost(host) {
-  return PRIVATE_HOST.test(String(host ?? ''));
+  const value = String(host ?? '').trim().replace(/^\[|\]$/g, '').toLowerCase();
+  if (!value) return false;
+  if (value === '::' || value === '::1' || value === '0:0:0:0:0:0:0:0' || value === '0:0:0:0:0:0:0:1') return true;
+  if (PRIVATE_PREFIX.test(value) || PRIVATE_HOST.test(value)) return true;
+  // Reject non-canonical IPv4 encodings (single integer, hex, octal octets) that could alias loopback/private IPs.
+  if (/^(?:0x[0-9a-f]+|\d+)$/i.test(value)) return true;
+  if (/^(?:0[0-7]+|0x[0-9a-f]+)(?:\.(?:0[0-7]+|0x[0-9a-f]+|\d+)){1,3}$/i.test(value)) return true;
+  return false;
 }
 
 // Returns the parsed URL only when the address is loopback and its port was

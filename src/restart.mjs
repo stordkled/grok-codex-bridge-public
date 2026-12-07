@@ -75,7 +75,7 @@ function watchProcesses(tools, identityPath) {
   const loop = (async () => {
     while (!stopped) {
       if (fs.existsSync(identityPath)) await sample();
-      if (!stopped) await new Promise(resolve => setTimeout(resolve, 100));
+      if (!stopped) await new Promise(resolve => setTimeout(resolve, 350));
     }
   })();
   return {
@@ -144,8 +144,22 @@ function readPid(file) {
   return Number.isInteger(pid) && pid > 1 ? pid : null;
 }
 
-function readTail(file) {
+function readTail(file, maxBytes = 16384) {
   if (!fs.existsSync(file)) return '';
-  const text = fs.readFileSync(file, 'utf8');
-  return text.length > 8000 ? text.slice(-8000) : text;
+  let fd = null;
+  try {
+    const size = fs.statSync(file).size;
+    if (size <= 0) return '';
+    const start = Math.max(0, size - maxBytes);
+    const length = size - start;
+    fd = fs.openSync(file, 'r');
+    const buffer = Buffer.alloc(length);
+    const bytesRead = fs.readSync(fd, buffer, 0, length, start);
+    const text = buffer.toString('utf8', 0, bytesRead);
+    return text.length > 8000 ? text.slice(-8000) : text;
+  } catch {
+    return '';
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch {} }
+  }
 }

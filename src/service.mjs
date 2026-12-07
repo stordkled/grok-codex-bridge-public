@@ -9,8 +9,8 @@ import { authenticated, controlFile } from './control.mjs';
 import { loadRegistry } from './harness/registry.mjs';
 import { Coordinator } from './core/coordinator.mjs';
 import { Capacity } from './core/store.mjs';
-import { writeHeartbeat, clearHeartbeat, DEFAULT_HEARTBEAT_MS } from './daemon-liveness.mjs';
-import { createNotifier, notifyBody } from './notify.mjs';
+import { writeHeartbeat, clearHeartbeat, processAlive, DEFAULT_HEARTBEAT_MS } from './daemon-liveness.mjs';
+import { createNotifier, notifyBody, BRIDGE_VERSION } from './notify.mjs';
 import { UsageLog } from './usage.mjs';
 import { archivePlansFile, DAY_MS, parseAge } from './maintenance.mjs';
 
@@ -50,9 +50,7 @@ export async function serve(home = HOME, { deployShutdownMs, exit = code => proc
   const lockPath = path.join(home, '.bridge', 'daemon.lock');
   if (fs.existsSync(lockPath)) {
     const pid = Number(fs.readFileSync(lockPath, 'utf8'));
-    let alive = false;
-    if (pid > 0) { try { process.kill(pid, 0); alive = true; } catch (error) { alive = error.code === 'EPERM'; } }
-    if (alive) throw new Error('Bridge is already running (PID ' + pid + ')');
+    if (processAlive(pid)) throw new Error('Bridge is already running (PID ' + pid + ')');
     fs.unlinkSync(lockPath);
   }
   const lock = fs.openSync(lockPath, 'wx', 0o600);
@@ -85,16 +83,24 @@ export async function serve(home = HOME, { deployShutdownMs, exit = code => proc
       coordinator.onDeployFinished = () => { void engine.pump(); };
     }
     if (process.platform !== 'win32' && fs.existsSync(endpoint(home))) fs.unlinkSync(endpoint(home));
-    let stopping = false, stopPromise = null, heartbeatSeq = 0;
+    let stopping = false, stopPromise = null, heartbeatSeq = 0, archiveTimer = null;
     const heartbeatMs = config.daemon?.heartbeatMs ?? DEFAULT_HEARTBEAT_MS;
-    const beat = () => writeHeartbeat(home, { pid: process.pid, at: Date.now(), seq: ++heartbeatSeq });
+    const beat = () => {
+      try { writeHeartbeat(home, { pid: process.pid, at: Date.now(), seq: ++heartbeatSeq }); }
+      catch (error) { console.error('Bridge heartbeat failed: ' + redact(error?.message ?? error)); }
+    };
     beat();
     const heartbeat = setInterval(beat, heartbeatMs);
     heartbeat.unref?.();
+    const onSignal = () => { void stopAndExit(); };
     // The daemon lock and heartbeat stay in place until in-flight deploys settle.
     const stop = () => stopPromise ??= (async () => {
       stopping = true;
       engine.stopping = true;
+      if (archiveTimer) { clearInterval(archiveTimer); archiveTimer = null; }
+      process.off('SIGINT', onSignal);
+      process.off('SIGTERM', onSignal);
+      process.off('exit', cleanup);
       let drained;
       try {
         [, drained] = await Promise.all([engine.shutdown(), coordinator?.shutdown({ deployTimeoutMs: deployShutdownMs })]);
@@ -114,11 +120,11 @@ export async function serve(home = HOME, { deployShutdownMs, exit = code => proc
     const dispatch = async ({ op, args = {} }) => {
       if (stopping && op !== 'ping') throw new Error('Bridge is stopping');
       switch (op) {
-        case 'ping': return { running: true, pid: process.pid, version: '0.2.0', multiHarness: Boolean(coordinator), registryFingerprint,
+        case 'ping': return { running: true, pid: process.pid, version: BRIDGE_VERSION, multiHarness: Boolean(coordinator), registryFingerprint,
           heartbeatAt: Date.now(), heartbeatSeq };
         case 'status': return { ...engine.status(), ...(coordinator?.status() ?? {}),
           daemon: { pid: process.pid, heartbeatAt: Date.now(), heartbeatSeq, stale: false, heartbeat: 'fresh' } };
-        case 'inspect': return coordinator?.store.value.goals.some(goal => goal.id === args.id) ? coordinator.snapshot(args.id) : engine.snapshot(args.id)[0];
+        case 'inspect': return coordinator?.hasGoal?.(args.id) ? coordinator.snapshot(args.id) : engine.snapshot(args.id)[0];
         case 'submit': return engine.submit(args.project, args.goal, args.requestId);
         case 'plan-submit': if (!coordinator) throw new Error('Run harness init, then restart the idle Bridge'); return coordinator.submit(args);
         case 'plan-status': if (!coordinator) throw new Error('Multi-harness registry is not configured'); return args.id ? coordinator.snapshot(args.id) : coordinator.status();
@@ -140,7 +146,7 @@ export async function serve(home = HOME, { deployShutdownMs, exit = code => proc
             throw new Error('review requires expectedTurnId from the latest status JOB_ID result');
           }
           return engine.review(args.id, args.decision, args.message, args.expectedTurnId);
-        case 'cancel': return coordinator?.store.value.goals.some(goal => goal.id === args.id) ? coordinator.stop(args.id, 'Cancelled by user', 'cancelled') : engine.cancel(args.id);
+        case 'cancel': return coordinator?.hasActiveGoal?.(args.id) ? coordinator.stop(args.id, 'Cancelled by user', 'cancelled') : engine.cancel(args.id);
         case 'stop':
           setTimeout(() => { void stopAndExit(); }, 50);
           return { stopping: true };
@@ -154,11 +160,11 @@ export async function serve(home = HOME, { deployShutdownMs, exit = code => proc
     await new Promise((resolve, reject) => { server.once('error', reject); server.listen(endpoint(home), resolve); });
     if (process.platform !== 'win32') fs.chmodSync(endpoint(home), 0o600);
     fs.writeFileSync(controlFile(home), JSON.stringify({ token, pid: process.pid }), { mode: 0o600 });
-    process.once('SIGINT', () => { void stopAndExit(); }); process.once('SIGTERM', () => { void stopAndExit(); });
+    process.once('SIGINT', onSignal); process.once('SIGTERM', onSignal);
     process.once('exit', cleanup);
     void engine.pump();
     void coordinator?.pump();
-    const archiveTimer = setInterval(() => { try { coordinator?.archivePlans(); } catch (error) { console.error(redact(error.message)); } }, DAY_MS);
+    archiveTimer = setInterval(() => { try { coordinator?.archivePlans(); } catch (error) { console.error(redact(error.message)); } }, DAY_MS);
     archiveTimer.unref?.();
     try { createNotifier(config).emit(notifyBody({ event: 'daemon_restarted', status: 'running' })); } catch { /* notify must not stop startup */ }
     console.log(JSON.stringify({ running: true, pid: process.pid }));

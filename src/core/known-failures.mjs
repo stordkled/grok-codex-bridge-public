@@ -8,6 +8,7 @@ import { workerEnvironment } from '../harness/contracts.mjs';
 import { FULL_OUTPUT_REPORT, runCommand } from '../publish.mjs';
 import { git } from './workspaces.mjs';
 import { hasAccessViolation, isEnvironmentCrash } from './classify-check.mjs';
+import { writeJsonAtomic } from '../json-file.mjs';
 
 const TEST_FILE = /^(.*\.(?:test|spec)\.[cm]?[jt]sx?|.*_test\.py)$/i;
 
@@ -182,17 +183,10 @@ function cacheFile(home, projectId, baseSha, check, project) {
 }
 
 function writeCache(file, record) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(record), { mode: 0o600 });
-  try {
-    try { fs.renameSync(tmp, file); }
-    catch {
-      fs.rmSync(file, { force: true });
-      fs.renameSync(tmp, file);
-    }
-  } finally { fs.rmSync(tmp, { force: true }); }
+  writeJsonAtomic(file, record);
 }
+
+const inFlightBaselines = new Map();
 
 export async function baselineCheck({ home, projectId, project, baseSha, check, options, worktreeRoot, gitImpl = git, run = runCommand } = {}) {
   if (!home || !project?.root || !/^[0-9a-f]{7,64}$/i.test(String(baseSha ?? ''))) throw new Error('Baseline check needs a project base commit');
@@ -200,36 +194,46 @@ export async function baselineCheck({ home, projectId, project, baseSha, check, 
   if (fs.existsSync(file)) {
     try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { /* recompute a torn cache */ }
   }
-  const inside = path.resolve(project.root);
-  // Parallel tasks can need the same baseline, so each run owns its directory.
-  const runDir = key.slice(0, 16) + '-' + crypto.randomBytes(6).toString('hex');
-  let dir = worktreeRoot ? path.join(worktreeRoot, 'check-baseline', runDir) : path.join(home, '.bridge', 'check-baseline', 'wt', runDir);
-  const relative = path.relative(inside, path.resolve(dir));
-  if (!(relative.startsWith('..') || path.isAbsolute(relative))) dir = path.join(os.tmpdir(), 'bridge-baseline-' + runDir);
-  fs.mkdirSync(path.dirname(dir), { recursive: true });
-  await gitImpl(project.root, ['worktree', 'add', '--detach', dir, baseSha], options);
-  try {
-    const isolated = openCheckEnvironment(project.checkEnv);
-    const identity = { project: projectId, base: baseSha, command: check.command, args: check.args ?? [] };
-    const incomplete = { ...identity, parsed: false, failures: [], incomplete: true };
+  const canDedup = gitImpl === git && run === runCommand && !options?.signal;
+  if (canDedup && inFlightBaselines.has(file)) return inFlightBaselines.get(file);
+  const compute = async () => {
+    const inside = path.resolve(project.root);
+    // Parallel tasks can need the same baseline, so each run owns its directory.
+    const runDir = key.slice(0, 16) + '-' + crypto.randomBytes(6).toString('hex');
+    let dir = worktreeRoot ? path.join(worktreeRoot, 'check-baseline', runDir) : path.join(home, '.bridge', 'check-baseline', 'wt', runDir);
+    const relative = path.relative(inside, path.resolve(dir));
+    if (!(relative.startsWith('..') || path.isAbsolute(relative))) dir = path.join(os.tmpdir(), 'bridge-baseline-' + runDir);
+    fs.mkdirSync(path.dirname(dir), { recursive: true });
+    await gitImpl(project.root, ['worktree', 'add', '--detach', dir, baseSha], options);
     try {
-      for (const command of project.prepare ?? []) {
-        const prepared = await run(command, dir, { ...options, env: workerEnvironment() });
-        if (!prepared.ok) return incomplete;
-      }
-      const result = await run(check, dir, { ...options, env: isolated.env ?? workerEnvironment(),
-        analyzeOutput: text => analyzeTestOutput(text, dir) });
-      // A green base is complete evidence that no test failed there.
-      const evidence = result.ok ? { parsed: true, failures: [] } : failureEvidence(result, dir);
-      if (!evidence) return incomplete;
-      const record = { ...identity, parsed: evidence.parsed, failures: evidence.failures };
-      writeCache(file, record);
-      return record;
-    } finally { isolated.cleanup(); }
-  } finally {
-    const removed = await gitImpl(project.root, ['worktree', 'remove', '--force', dir], { allowFailure: true }).catch(() => null);
-    fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
-    // Prune only after a failed removal, so it cannot race a parallel worktree add.
-    if (!removed?.ok) await gitImpl(project.root, ['worktree', 'prune'], { allowFailure: true }).catch(() => {});
+      const isolated = openCheckEnvironment(project.checkEnv);
+      const identity = { project: projectId, base: baseSha, command: check.command, args: check.args ?? [] };
+      const incomplete = { ...identity, parsed: false, failures: [], incomplete: true };
+      try {
+        for (const command of project.prepare ?? []) {
+          const prepared = await run(command, dir, { ...options, env: workerEnvironment() });
+          if (!prepared.ok) return incomplete;
+        }
+        const result = await run(check, dir, { ...options, env: isolated.env ?? workerEnvironment(),
+          analyzeOutput: text => analyzeTestOutput(text, dir) });
+        // A green base is complete evidence that no test failed there.
+        const evidence = result.ok ? { parsed: true, failures: [] } : failureEvidence(result, dir);
+        if (!evidence) return incomplete;
+        const record = { ...identity, parsed: evidence.parsed, failures: evidence.failures };
+        writeCache(file, record);
+        return record;
+      } finally { isolated.cleanup(); }
+    } finally {
+      const removed = await gitImpl(project.root, ['worktree', 'remove', '--force', dir], { allowFailure: true }).catch(() => null);
+      fs.rmSync(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+      // Prune only after a failed removal, so it cannot race a parallel worktree add.
+      if (!removed?.ok) await gitImpl(project.root, ['worktree', 'prune'], { allowFailure: true }).catch(() => {});
+    }
+  };
+  const promise = compute();
+  if (canDedup) {
+    inFlightBaselines.set(file, promise);
+    promise.finally(() => { if (inFlightBaselines.get(file) === promise) inFlightBaselines.delete(file); });
   }
+  return promise;
 }

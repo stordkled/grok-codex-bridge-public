@@ -1,11 +1,10 @@
-import fs from 'node:fs';
-import path from 'node:path';
-import { spawn, spawnSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { redact } from './config.mjs';
 import { killTree } from './publish.mjs';
 import { spawnArgv0 } from './core/process-recovery.mjs';
 import { resolveHarnessRuntime } from './harness/runtime-resolve.mjs';
+import { BRIDGE_VERSION } from './notify.mjs';
 
 export const CODEX_CANDIDATES = process.platform === 'win32' ?
   ['%LOCALAPPDATA%\\OpenAI\\Codex\\bin\\*\\codex.exe', 'PATH:codex'] : ['PATH:codex'];
@@ -53,9 +52,10 @@ export class CodexRpc extends EventEmitter {
     if (this.buffer.length > 16 * 1024 * 1024) {
       this.fail(new Error('Codex protocol message exceeded limit')); this.close(); return;
     }
-    let end;
-    while ((end = this.buffer.indexOf('\n')) >= 0) {
-      const line = this.buffer.slice(0, end); this.buffer = this.buffer.slice(end + 1);
+    let start = 0, end;
+    while ((end = this.buffer.indexOf('\n', start)) >= 0) {
+      const line = this.buffer.slice(start, end);
+      start = end + 1;
       if (!line.trim()) continue;
       let message;
       try { message = JSON.parse(line); } catch { this.fail(new Error('Invalid Codex JSON message')); continue; }
@@ -68,6 +68,7 @@ export class CodexRpc extends EventEmitter {
         message.error ? request.reject(new Error(redact(message.error.message))) : request.resolve(message.result);
       }
     }
+    if (start > 0) this.buffer = this.buffer.slice(start);
   }
   write(message) {
     if (this.closed || this.child.stdin.destroyed) throw new Error('Codex connection is closed');
@@ -96,7 +97,7 @@ export class CodexRpc extends EventEmitter {
   reply(id, result) { return this.respond({ id, result }); }
   async initialize() {
     const result = await this.request('initialize', {
-      clientInfo: { name: 'grok_codex_bridge', title: 'Grok Codex Bridge', version: '0.1.0' }
+      clientInfo: { name: 'grok_codex_bridge', title: 'Grok Codex Bridge', version: BRIDGE_VERSION }
     });
     this.notify('initialized');
     return result;

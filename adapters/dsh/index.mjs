@@ -70,12 +70,13 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
           if (usage) queue.push('usage.recorded', usage);
         }
       });
+      const cleanupRuntime = () => { try { fs.rmSync(runtimeHome, { recursive: true, force: true }); } catch { /* best-effort cleanup */ } };
       try {
         const hello = await rpc.request('initialize', { cwd: context.cwd, provider: 'deepseek-official', model: context.model.model, maxTokens: 65536 });
         if (hello.serverInfo?.name !== 'deepseek-harness-sdk-runtime') throw new Error('Unexpected DSH SDK server identity');
         const policy = JSON.parse(fs.readFileSync(readyFile, 'utf8'));
         if (policy.nonce !== nonce || policy.pid !== rpc.child?.pid) throw new Error('DSH workspace guard did not become active');
-      } catch (error) { closing = true; await rpc.close(); throw error; }
+      } catch (error) { closing = true; await rpc.close(); cleanupRuntime(); throw error; }
       return {
         handle: { adapterId: 'dsh-sdk', adapterVersion: '1.0.0', harnessVersion: config.installedVersion ?? config.versionPin, sessionId,
           profileFingerprint: context.profileFingerprint,
@@ -84,7 +85,7 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
         async startTurn(request) {
           if (active) throw new Error('A DSH turn is already running');
           active = true; terminalReason = null; queue.turnId = request.turnId ?? crypto.randomUUID(); queue.push('turn.started');
-          rpc.timeoutMs = Math.max(1000, context.deadline - Date.now());
+          rpc.timeoutMs = Number.isFinite(context.deadline) ? Math.max(1000, context.deadline - Date.now()) : 60000;
           const receipt = await rpc.request('session/prompt', { sessionId,
             contentBlocks: [{ type: 'text', text: context.instructions + '\n\n' + request.text }] });
           if (!receipt.messageId) throw new Error('DSH did not acknowledge the queued message');
@@ -94,8 +95,8 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
           }).catch(error => { active = false; if (!closing) queue.push('turn.finished', { status: 'failed', reason: safeError(error) }); });
           return { turnId: queue.turnId };
         },
-        async cancel() { closing = true; await rpc.close(); queue.end(); return { stopped: true }; },
-        async close() { closing = true; await rpc.close(); queue.end(); }
+        async cancel() { closing = true; await rpc.close(); queue.end(); cleanupRuntime(); return { stopped: true }; },
+        async close() { closing = true; await rpc.close(); queue.end(); cleanupRuntime(); }
       };
     }
   };

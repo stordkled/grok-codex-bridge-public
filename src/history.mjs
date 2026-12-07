@@ -26,9 +26,7 @@ function rootFilters(root) {
 
 export function historyText(value, limit = 4000) {
   return redact(String(value ?? '')
-    .replace(/<in-app-browser-context\b[^>]*>[\s\S]*?<\/in-app-browser-context>/gi, '')
-    .replace(/-----BEGIN [^-]*PRIVATE KEY-----[\s\S]*?-----END [^-]*PRIVATE KEY-----/g, '[REDACTED PRIVATE KEY]')
-    .replace(/\b(?:AIza[\w-]{20,}|AQ\.[\w-]{24,}|gh[pousr]_[\w]{20,}|github_pat_[\w]{20,}|eyJ[\w-]+\.[\w-]+\.[\w-]+)\b/g, '[REDACTED]'))
+    .replace(/<in-app-browser-context\b[^>]*>[\s\S]*?<\/in-app-browser-context>/gi, ''))
     .trim().slice(0, limit);
 }
 
@@ -110,9 +108,10 @@ export class HistoryReader {
         cwd: rootFilters(project.root), sourceKinds: SOURCES, limit, cursor: cursor ?? null,
         archived, sortKey: 'updated_at', useStateDbOnly: true
       });
+      const projectCanonical = canonical(project.root);
       const threads = [];
       for (const thread of page.data ?? []) {
-        try { if (canonical(thread.cwd) === canonical(project.root)) threads.push(metadata(thread)); }
+        try { if (canonical(thread.cwd) === projectCanonical) threads.push(metadata(thread)); }
         catch { /* Missing or mismatched roots cannot be exposed. */ }
       }
       return { project: projectId, readOnly: true, notice: NOTICE, threads, nextCursor: page.nextCursor ?? null };

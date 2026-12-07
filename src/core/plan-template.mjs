@@ -56,6 +56,9 @@ function appendConstraints(goal, constraints) {
 }
 
 export function mergePlanInput(config, input) {
+  if (input && input.checks !== undefined) {
+    throw new Error('Plan submissions cannot specify custom check commands; use a registered checkProfile or project planTemplate.checks');
+  }
   const project = config?.projects?.[input?.project];
   const template = project?.planTemplate ?? {};
   const constraints = template.constraints || '';
@@ -74,7 +77,7 @@ export function mergePlanInput(config, input) {
     tasks,
     reviewer: input.reviewer !== undefined ? input.reviewer : template.reviewer,
     integrator: input.integrator !== undefined ? input.integrator : template.integrator,
-    checks: input.checks !== undefined ? input.checks : template.checks,
+    checks: template.checks,
     branch: input.branch !== undefined ? input.branch : template.branch,
     maxMinutes: input.maxMinutes !== undefined ? input.maxMinutes : template.maxMinutes,
     deadline: input.deadline !== undefined ? input.deadline : template.deadline,

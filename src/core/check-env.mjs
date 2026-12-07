@@ -21,8 +21,7 @@ export function normalizeCheckEnv(input, projectName) {
   const source = wrapped ? input.vars : input;
   const vars = {};
   for (const [key, value] of Object.entries(source)) {
-    if (wrapped && (key === 'isolate' || key === 'vars')) continue;
-    if (!wrapped && (key === 'isolate' || key === 'vars')) continue;
+    if (key === 'isolate' || key === 'vars') continue;
     if (!/^[A-Za-z_][A-Za-z0-9_]{0,63}$/.test(key)) throw new Error(projectName + ': invalid checkEnv name');
     if (value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).length === 1 && value.emptyFile === true) {
       vars[key] = { emptyFile: true };

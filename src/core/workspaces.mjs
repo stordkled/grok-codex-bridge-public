@@ -21,8 +21,7 @@ export function git(root, args, { signal, allowFailure = false, timeoutMs = 1200
   });
 }
 export const gitText = async (root, args, options) => (await git(root, args, options)).output;
-const forbidden = name => name.split(/[\\/]/).some(part => ['.git', '.bridge', 'credentials'].includes(part.toLowerCase()) ||
-  /^\.env(?:\.|$)/i.test(part) && !/\.(?:example|sample|template)$/i.test(part) || /^(?:id_rsa|id_ed25519|auth\.json)$/i.test(part));
+const forbidden = name => secretLikePath(name) || String(name).split(/[\\/]/).some(part => part.toLowerCase() === 'credentials');
 // Name the files that block an apply so the owner can clean them up (for
 // example a leftover *.bak) instead of guessing which change was detected.
 const summarizeNames = (names, limit = 20) => names.slice(0, limit).join(', ') +

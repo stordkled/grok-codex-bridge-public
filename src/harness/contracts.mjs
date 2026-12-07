@@ -54,10 +54,10 @@ export class EventQueue {
     return new Promise(resolve => this.waiters.push(resolve));
   }
 }
+export const WORKER_ENV_ALLOW = /^(?:PATH|PATHEXT|SystemRoot|WINDIR|COMSPEC|TEMP|TMP|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|LANG|LC_ALL|TERM)$/i;
 export function workerEnvironment(extra = {}) {
   // API credentials and control tokens are not inherited by a worker.
-  const allowed = /^(?:PATH|PATHEXT|SystemRoot|WINDIR|COMSPEC|TEMP|TMP|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|LANG|LC_ALL|TERM)$/i;
-  return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => allowed.test(key))),
+  return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => WORKER_ENV_ALLOW.test(key))),
     GIT_TERMINAL_PROMPT: '0', ...extra };
 }
 export function safeError(error) { return redact(error?.message ?? error).slice(0, 1000); }

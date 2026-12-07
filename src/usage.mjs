@@ -1,4 +1,5 @@
-import { appendLog, readLogLines, DEFAULT_LOG_MAX_BYTES, DEFAULT_LOG_KEEP } from './maintenance.mjs';
+import fs from 'node:fs';
+import { appendLog, logPaths, readLogLines, DEFAULT_LOG_MAX_BYTES, DEFAULT_LOG_KEEP } from './maintenance.mjs';
 
 // Copy only finite numbers the adapter actually reported. Missing fields stay null.
 export function normalizeUsage(raw) {
@@ -52,6 +53,26 @@ export function summarizeAttempts(rows) {
 export class UsageLog {
   constructor(file, { maxBytes = DEFAULT_LOG_MAX_BYTES, keep = DEFAULT_LOG_KEEP } = {}) {
     this.file = file; this.maxBytes = maxBytes; this.keep = keep;
+    this._cacheKey = null;
+    this._cacheRows = null;
+    this._cacheSummaries = null;
+  }
+  _statKey() {
+    const parts = [];
+    for (const name of logPaths(this.file, this.keep)) {
+      try {
+        const stat = fs.statSync(name);
+        parts.push(name + ':' + stat.size + ':' + stat.mtimeMs);
+      } catch {
+        parts.push(name + ':0');
+      }
+    }
+    return parts.join('|');
+  }
+  _invalidate() {
+    this._cacheKey = null;
+    this._cacheRows = null;
+    this._cacheSummaries = null;
   }
   append(record) {
     const row = {
@@ -62,16 +83,39 @@ export class UsageLog {
       cachedTokens: record.cachedTokens ?? null, cost: record.cost ?? null
     };
     appendLog(this.file, JSON.stringify(row), { maxBytes: this.maxBytes, keep: this.keep });
+    this._invalidate();
     return row;
   }
   read() {
+    const key = this._statKey();
+    if (this._cacheKey === key && this._cacheRows) return this._cacheRows;
     const rows = [];
     for (const line of readLogLines(this.file, this.keep)) {
       try { rows.push(JSON.parse(line)); } catch { /* a torn final line is skipped */ }
     }
+    this._cacheKey = key;
+    this._cacheRows = rows;
+    this._cacheSummaries = null;
     return rows;
   }
-  summarize(planId) { return summarizeAttempts(this.read().filter(row => row.planId === planId)); }
+  summarizeAll() {
+    const rows = this.read();
+    if (this._cacheSummaries) return this._cacheSummaries;
+    const grouped = new Map();
+    for (const row of rows) {
+      let bucket = grouped.get(row.planId);
+      if (!bucket) { bucket = []; grouped.set(row.planId, bucket); }
+      bucket.push(row);
+    }
+    const map = new Map();
+    for (const [planId, items] of grouped) map.set(planId, summarizeAttempts(items));
+    this._cacheSummaries = map;
+    return map;
+  }
+  summarize(planId) {
+    const found = this.summarizeAll().get(planId);
+    return found ? { ...found } : empty();
+  }
   report({ since, project } = {}) {
     let sinceMs = null;
     if (since !== undefined) {

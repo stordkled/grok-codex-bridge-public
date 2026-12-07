@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonFile, writeJsonAtomic } from './json-file.mjs';
 
 export const DEFAULT_ARCHIVE_AFTER_DAYS = 7;
 export const DEFAULT_LOG_MAX_BYTES = 10 * 1024 * 1024;
@@ -80,15 +81,7 @@ function monthName(at) {
 }
 
 function writePlans(file, value) {
-  fs.mkdirSync(path.dirname(file), { recursive: true });
-  const tmp = file + '.tmp';
-  fs.writeFileSync(tmp, JSON.stringify(value, null, 2), { mode: 0o600 });
-  if (fs.existsSync(file)) fs.copyFileSync(file, file + '.bak');
-  try { fs.renameSync(tmp, file); }
-  catch {
-    fs.rmSync(file, { force: true });
-    fs.renameSync(tmp, file);
-  }
+  writeJsonAtomic(file, value, { pretty: true, backup: true });
 }
 
 export function selectArchivable(goals, { now = Date.now(), olderThanMs, already = new Set() } = {}) {
@@ -120,14 +113,17 @@ export function appendArchive(dir, plans) {
 
 export function archivePlansFile({ file, now = Date.now(), olderThanMs = DEFAULT_ARCHIVE_AFTER_DAYS * DAY_MS, dryRun = false } = {}) {
   const dir = path.join(path.dirname(file), 'archive');
-  const raw = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : { version: 1, goals: [] };
+  const raw = fs.existsSync(file) ? readJsonFile(file) : { version: 1, goals: [] };
   const goals = Array.isArray(raw.goals) ? raw.goals : [];
   const already = archivedIds(dir);
   const { move, append } = selectArchivable(goals, { now, olderThanMs, already });
   const summary = { dryRun: Boolean(dryRun), archived: move.length, appended: append.length, kept: goals.length - move.length, ids: move.map(goal => goal.id) };
   if (dryRun || !move.length) return summary;
-  appendArchive(dir, append);
-  const confirmed = archivedIds(dir);
+  let confirmed = already;
+  if (append.length) {
+    appendArchive(dir, append);
+    confirmed = archivedIds(dir);
+  }
   const remove = new Set(move.filter(goal => confirmed.has(goal.id)).map(goal => goal.id));
   writePlans(file, { ...raw, goals: goals.filter(goal => !remove.has(goal.id)) });
   summary.archived = remove.size;

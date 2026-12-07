@@ -4,20 +4,8 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import { HOME, initialize, loadConfig, redact } from '../src/config.mjs';
-import { CodexRpc, findCodex } from '../src/protocol.mjs';
 import { send } from '../src/control.mjs';
 import { writeJson } from '../src/output.mjs';
-import { HistoryReader } from '../src/history.mjs';
-import { loadRegistry } from '../src/harness/registry.mjs';
-import { initializeRegistry } from '../src/harness/setup.mjs';
-import { credentialStatus } from '../src/core/credentials.mjs';
-import { inspectDaemon, reclaimStaleDaemon, DEFAULT_STALE_MS } from '../src/daemon-liveness.mjs';
-import { UsageLog } from '../src/usage.mjs';
-import { createNotifier } from '../src/notify.mjs';
-import { parseDeployAcknowledge, waitForDeploy } from '../src/deploy-log.mjs';
-import { archivePlansFile, parseAge, DAY_MS } from '../src/maintenance.mjs';
-import { mergePlanInput, parsePlanQuick } from '../src/core/plan-template.mjs';
-import { parseAcceptFailure, parsePlanResume } from '../src/core/plan-resume.mjs';
 import { parseJsonText } from '../src/json-file.mjs';
 
 const args = process.argv.slice(2);
@@ -26,10 +14,11 @@ for (let i = args.length - 1; i >= 0; i--) {
   if (args[i] === '--ascii' || args[i] === '--utf8') args.splice(i, 1);
 }
 let home = HOME;
+let homeError = null;
 const h = args.indexOf('--home');
 if (h >= 0) {
-  if (!args[h + 1]) throw new Error('--home requires a path');
-  home = path.resolve(args[h + 1]); args.splice(h, 2);
+  if (!args[h + 1]) homeError = new Error('--home requires a path');
+  else { home = path.resolve(args[h + 1]); args.splice(h, 2); }
 }
 const [command = 'help', ...rest] = args;
 function input() {
@@ -46,11 +35,17 @@ function flagValue(list, name) {
   return list[index + 1];
 }
 function deployArgs(list) {
-  const dryRun = list.includes('--dry-run');
-  const wait = list.includes('--wait');
-  const project = flagValue(list, '--project');
-  const ref = flagValue(list, '--ref');
-  const id = list.find(arg => !arg.startsWith('--') && arg !== project && arg !== ref);
+  let dryRun = false, wait = false, project, ref, id;
+  for (let i = 0; i < list.length; i++) {
+    const arg = list[i];
+    if (arg === '--dry-run') dryRun = true;
+    else if (arg === '--wait') wait = true;
+    else if (arg === '--project' || arg === '--ref') {
+      const value = list[++i];
+      if (!value || value.startsWith('--')) throw new Error(arg + ' requires a value');
+      if (arg === '--project') project = value; else ref = value;
+    } else if (!arg.startsWith('--') && id === undefined) id = arg;
+  }
   if (!id && !(project && ref)) throw new Error('Use deploy PLAN_ID [--dry-run] [--wait] or deploy --project ID --ref SHA [--dry-run] [--wait]');
   return { id, project, ref, dryRun, wait };
 }
@@ -75,12 +70,14 @@ async function history() {
       options[flag.slice(2)] = flag === '--limit' ? Number(value) : value;
     } else throw new Error('Unknown history option: ' + flag);
   }
+  const { HistoryReader } = await import('../src/history.mjs');
   const reader = new HistoryReader(loadConfig(home));
   if (action === 'list') return reader.list(project, options);
   if (action === 'read') return reader.read(project, threadId, options);
   throw new Error('Use history list PROJECT or history read PROJECT THREAD_ID');
 }
-function daemonReport(config) {
+async function daemonReport(config) {
+  const { inspectDaemon, DEFAULT_STALE_MS } = await import('../src/daemon-liveness.mjs');
   const report = inspectDaemon(home, { staleMs: config?.daemon?.staleMs ?? DEFAULT_STALE_MS });
   const daemon = { pid: report.pid, heartbeatAt: report.heartbeatAt, ageMs: report.ageMs, running: report.running,
     stale: report.stale, heartbeat: report.heartbeat };
@@ -93,9 +90,10 @@ function daemonReport(config) {
 }
 async function doctor() {
   const config = loadConfig(home);
+  const { CodexRpc, findCodex } = await import('../src/protocol.mjs');
   const executable = findCodex(config.codex.executable);
   const version = spawnSync(executable, ['--version'], { encoding: 'utf8', windowsHide: true, timeout: 10000 });
-  const report = { node: process.version, daemon: daemonReport(config), codex: executable, codexVersion: version.stdout?.trim(), protocol: false,
+  const report = { node: process.version, daemon: await daemonReport(config), codex: executable, codexVersion: version.stdout?.trim(), protocol: false,
     subscriptionLogin: false, inferenceTested: false,
     policy: { maxConcurrent: config.maxConcurrent, maxMinutes: config.limits.maxMinutes, maxAutoRetries: config.limits.maxAutoRetries,
       maxFollowupExtensions: config.limits.maxFollowupExtensions, followupExtension: config.limits.followupExtension,
@@ -124,6 +122,7 @@ async function start() {
     if (pong.heartbeatAt == null) pong.note = 'Daemon has no heartbeat. Run stop, then start, to load a daemon that reports liveness.';
     return pong;
   } catch { /* not reachable yet */ }
+  const { inspectDaemon, reclaimStaleDaemon } = await import('../src/daemon-liveness.mjs');
   const info = inspectDaemon(home, { staleMs: config.daemon.staleMs });
   if (info.lockPid || info.heartbeatAt) {
     let answered = null;
@@ -150,23 +149,29 @@ async function start() {
   throw new Error('Daemon did not start. Inspect .bridge/service.log');
 }
 async function main() {
+  if (homeError) throw homeError;
   switch (command) {
     case 'init': return { config: initialize(home), next: 'doctor' };
     case 'doctor': initialize(home); return doctor();
     case 'history': return history();
     case 'harness': {
-      if (rest[0] === 'init') return initializeRegistry(home, HOME);
+      if (rest[0] === 'init') return (await import('../src/harness/setup.mjs')).initializeRegistry(home, HOME);
+      const { loadRegistry } = await import('../src/harness/registry.mjs');
       const registry = loadRegistry(home);
       if (!registry) throw new Error('Run harness init first');
-      if (rest[0] === 'doctor') return { workers: await registry.doctor(), credentials: credentialStatus(home) };
+      if (rest[0] === 'doctor') {
+        const { credentialStatus } = await import('../src/core/credentials.mjs');
+        return { workers: await registry.doctor(), credentials: credentialStatus(home) };
+      }
       if (rest[0] === 'list') return { workers: registry.config.workers, roles: registry.config.roles };
       throw new Error('Use harness init | doctor | list');
     }
     case 'credentials':
       if (rest[0] === 'dsh') return (await import('../adapters/dsh/account.mjs')).checkAccountConnection(home);
-      return credentialStatus(home);
+      return (await import('../src/core/credentials.mjs')).credentialStatus(home);
     case 'plan':
       if (rest[0] === 'quick') {
+        const { mergePlanInput, parsePlanQuick } = await import('../src/core/plan-template.mjs');
         const parsed = parsePlanQuick(rest.slice(1));
         const requestId = crypto.randomUUID();
         const raw = { project: parsed.project, goal: parsed.goal, requestId, tasks: parsed.tasks, knownFailures: parsed.knownFailures };
@@ -177,18 +182,23 @@ async function main() {
       if (rest[0] === 'status') return send(home, 'plan-status', rest[1] ? { id: rest[1] } : {});
       if (rest[0] === 'review') return send(home, 'plan-review', input());
       if (rest[0] === 'cancel' && rest[1]) return send(home, 'plan-cancel', { id: rest[1] }, 40000);
-      if (rest[0] === 'resume') return send(home, 'plan-resume', parsePlanResume(rest.slice(1)), 40000);
-      if (rest[0] === 'accept-failure') return send(home, 'plan-accept-failure', parseAcceptFailure(rest.slice(1)), 40000);
+      if (rest[0] === 'resume') return send(home, 'plan-resume', (await import('../src/core/plan-resume.mjs')).parsePlanResume(rest.slice(1)), 40000);
+      if (rest[0] === 'accept-failure') return send(home, 'plan-accept-failure', (await import('../src/core/plan-resume.mjs')).parseAcceptFailure(rest.slice(1)), 40000);
       throw new Error('Use plan submit | quick | status | review | resume | accept-failure | cancel');
     case 'deploy': {
       if (rest[0] === 'status') return send(home, 'deploy-status', { id: rest[1] && !rest[1].startsWith('--') ? rest[1] : undefined });
-      if (rest[0] === 'acknowledge') return send(home, 'deploy-acknowledge', parseDeployAcknowledge(rest.slice(1)));
+      if (rest[0] === 'acknowledge') {
+        const { parseDeployAcknowledge } = await import('../src/deploy-log.mjs');
+        return send(home, 'deploy-acknowledge', parseDeployAcknowledge(rest.slice(1)));
+      }
       const args = deployArgs(rest);
       const started = await send(home, 'deploy', args, 30000);
       if (!args.wait) return started;
+      const { waitForDeploy } = await import('../src/deploy-log.mjs');
       return waitForDeploy(() => send(home, 'deploy-status', { id: started.deployId }), { timeoutMs: 30 * 60 * 1000 });
     }
     case 'usage': {
+      const { UsageLog } = await import('../src/usage.mjs');
       let limits = {};
       try { const maintenance = loadConfig(home).maintenance; limits = { maxBytes: maintenance.logMaxBytes, keep: maintenance.logKeep }; }
       catch { /* a missing config still reads the default rotation window */ }
@@ -196,7 +206,7 @@ async function main() {
     }
     case 'notify':
       if (rest[0] !== 'test') throw new Error('Use notify test');
-      return createNotifier(loadConfig(home)).test();
+      return (await import('../src/notify.mjs')).createNotifier(loadConfig(home)).test();
     case 'archive': {
       const dryRun = rest.includes('--dry-run');
       const olderThan = flagValue(rest, '--older-than');
@@ -204,6 +214,7 @@ async function main() {
       try { return await send(home, 'archive', args, 60000); }
       catch (error) {
         if (!/not running|connection failed|closed before|timed out/.test(error.message)) throw error;
+        const { archivePlansFile, parseAge, DAY_MS } = await import('../src/maintenance.mjs');
         const config = loadConfig(home);
         return archivePlansFile({ file: path.join(home, '.bridge', 'plans.json'), dryRun, olderThanMs: parseAge(olderThan, config.maintenance.archiveAfterDays * DAY_MS) });
       }
@@ -216,7 +227,7 @@ async function main() {
       catch (error) {
         let hint = '';
         try {
-          const daemon = daemonReport(loadConfig(home));
+          const daemon = await daemonReport(loadConfig(home));
           if (!daemon.running || daemon.heartbeat === 'stale') hint = ' Daemon ' + (daemon.running ? 'heartbeat is stale' : 'is not running') + '.';
         } catch { /* keep the connection error if config cannot be read */ }
         throw new Error(error.message + hint);

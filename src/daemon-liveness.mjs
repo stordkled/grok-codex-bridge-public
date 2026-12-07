@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
+import { readJsonFile, writeJsonAtomic } from './json-file.mjs';
 
 export const DEFAULT_HEARTBEAT_MS = 15000;
 export const DEFAULT_STALE_MS = 90000;
@@ -44,19 +45,15 @@ export function readLockPid(home) {
 
 export function readHeartbeat(home) {
   try {
-    const value = JSON.parse(fs.readFileSync(heartbeatFile(home), 'utf8'));
+    const value = readJsonFile(heartbeatFile(home));
     if (!value || typeof value !== 'object') return null;
     return value;
   } catch { return null; }
 }
 
 export function writeHeartbeat(home, beat) {
-  fs.mkdirSync(path.join(home, '.bridge'), { recursive: true });
-  const file = heartbeatFile(home);
-  const tmp = file + '.' + process.pid + '.tmp';
   const payload = { pid: beat.pid, at: beat.at, seq: beat.seq ?? 0 };
-  fs.writeFileSync(tmp, JSON.stringify(payload), { mode: 0o600 });
-  fs.renameSync(tmp, file);
+  writeJsonAtomic(heartbeatFile(home), payload);
 }
 
 export function clearHeartbeat(home) {
@@ -108,7 +105,7 @@ export async function reclaimStaleDaemon(home, { now = Date.now(), staleMs = DEF
       const deadline = Date.now() + 5000;
       while (Date.now() < deadline && alive(info.pid)) await wait(100);
       if (alive(info.pid)) {
-        try { kill(info.pid); } catch { /* already exited */ }
+        try { kill(info.pid, process.platform === 'win32' ? undefined : 'SIGKILL'); } catch { try { kill(info.pid); } catch { /* already exited */ } }
         await wait(200);
       }
       if (alive(info.pid)) throw new Error('Stale Bridge daemon did not exit');

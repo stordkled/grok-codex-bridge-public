@@ -1,12 +1,17 @@
 import crypto from 'node:crypto';
 import { JsonStore } from './store.mjs';
 
+const TOKYO_PERIOD_FMT = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' });
+
 export class BudgetLedger {
   constructor(file, pools, { now = () => Date.now(), mode = 'strict' } = {}) {
     if (!['observe', 'strict'].includes(mode)) throw new Error('Budget mode must be observe or strict');
     this.store = new JsonStore(file, { version: 1, reservations: [] }); this.pools = pools; this.now = now; this.mode = mode;
-    for (const entry of this.store.value.reservations) if (entry.state === 'reserved') entry.state = 'uncertain';
-    this.store.save();
+    let changed = false;
+    for (const entry of this.store.value.reservations) {
+      if (entry.state === 'reserved') { entry.state = 'uncertain'; changed = true; }
+    }
+    if (changed || !this.store.existed) this.store.save();
     for (const pool of Object.values(pools)) {
       if (pool.currency !== 'USD' || !(Number.isFinite(pool.amount) && pool.amount > 0) || pool.autoTopUp !== false || pool.timezone !== 'Asia/Tokyo') {
         throw new Error('Budget must be shared USD > 0, Asia/Tokyo, without automatic top-up');
@@ -14,16 +19,22 @@ export class BudgetLedger {
     }
   }
   period() {
-    const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo', year: 'numeric', month: '2-digit' }).formatToParts(this.now());
+    const parts = TOKYO_PERIOD_FMT.formatToParts(this.now());
     return parts.find(p => p.type === 'year').value + '-' + parts.find(p => p.type === 'month').value;
   }
   status(poolId) {
     const pool = this.pools[poolId]; if (!pool) throw new Error('Unknown budget pool');
-    const entries = this.store.value.reservations.filter(x => x.pool === poolId && x.period === this.period());
-    const spent = entries.reduce((sum, x) => sum + (x.state === 'settled' ? x.actual : Math.max(x.maximum, x.actual ?? 0)), 0);
-    return { pool: poolId, period: this.period(), limit: pool.amount, chargedOrReserved: spent, mode: this.mode,
-      remaining: Math.max(0, pool.amount - spent), overdraft: entries.filter(x => x.overdraft).length,
-      uncertain: this.store.value.reservations.filter(x => x.pool === poolId && x.state === 'uncertain').length };
+    const currentPeriod = this.period();
+    let spent = 0, overdraft = 0, uncertain = 0;
+    for (const entry of this.store.value.reservations) {
+      if (entry.pool !== poolId) continue;
+      if (entry.state === 'uncertain') uncertain++;
+      if (entry.period !== currentPeriod) continue;
+      spent += entry.state === 'settled' ? entry.actual : Math.max(entry.maximum, entry.actual ?? 0);
+      if (entry.overdraft) overdraft++;
+    }
+    return { pool: poolId, period: currentPeriod, limit: pool.amount, chargedOrReserved: spent, mode: this.mode,
+      remaining: Math.max(0, pool.amount - spent), overdraft, uncertain };
   }
   reserve(pool, jobId, maximum, metadata = {}) {
     if (!Number.isFinite(maximum) || maximum <= 0) throw new Error('Invalid API budget reservation');

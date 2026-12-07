@@ -5,7 +5,7 @@ DSHから実無料OpenCodeへの委譲・返却、Codexによるレビュー・�
 既定の主担当はDSH、単発の小作業はOpenCodeの無料DeepSeek V4.1 Flash、最終レビュー・統合はCodexです。[役割と委譲](docs/DSH_PRIMARY.md)と[検証台帳](IMPLEMENTATION_STATUS.md)を参照してください。
 
 2026-10-22の方針更新で、Grokは意思決定だけを行い、実行はDSH/Codex/OpenCodeへ任せる形にしました。
-公開は登録プロジェクトで使いやすくし、予算確認は毎回求めず、開始からの上限は4時間、同時枠は8（最大12）です。
+公開は登録プロジェクトで使いやすくし、予算確認は毎回求めず、開始からの上限は既定8時間（480分）、同時枠は8（最大12）です。
 自動で続行できる中断は自動で続行し、危険な操作だけを止めます。変更の要約は
 [IMPLEMENTATION_STATUS.md](IMPLEMENTATION_STATUS.md#2026-10-22-新方針への変更要約)にあります。
 
@@ -23,14 +23,14 @@ OpenCode/DSHには固定版の専用実行環境が必要です。OpenCodeはAPI
 
 ## 決めた動作
 
-- すべての作業者・レビュー・統合・反映で合計8枠（設定で最大12）。4時間の長時間案件と小さな子作業を同じキューで扱う。
+- すべての作業者・レビュー・統合・反映で合計8枠（設定で最大12）。最大8時間（480分）の長時間案件と小さな子作業を同じキューで扱う。
 - planでは同じGitプロジェクトの子作業を別worktreeで並列実行。重なるrootの別目標は順番に処理。
 - Grokは登録された目標の範囲で計画・追加指示・完了判断だけを行う。コマンド実行・調査・統合・公開はDSH/OpenCode/CodexとBridgeが担当する。
 - DSHが主担当として作業し、必要な小作業をBridge経由でOpenCodeへ渡す。子は1依頼の編集・テスト・レビュー後に終了し、結果をDSHへ戻す。無料枠が使えなければDSHが引き取る。
 - planでは子作業の独立テストとCodexレビュー、統合後の全体テストとレビューを行い、Grokの完了判断後に元フォルダーへ反映する。
 - 既定は隔離。所有者がプロジェクトに`runtimeAccess`を登録し、planでも指定したときだけ、登録済みコマンドのシェル・指定ポートのlocalhost・元フォルダーの読み取りを実装フェーズの主担当に許可する。秘密情報は常に拒否。
 - 公開対象（publish.paths）を登録したプロジェクトは、そのままcommit・push・任意の公開コマンドを使える。enabled:falseで無効。branch/remoteを省略した場合は現在のブランチとoriginを使い、実測値が登録値と一致することを確認する。
-- 追加指示10回、ファイルの変化なし3ターン、開始から240分（4時間）のいずれかで停止。追加指示の上限に達しても候補（worktreeとcommit）は残し、continueで上限を延長できる（既定は2回まで、1回につき3回分。limits.maxFollowupExtensionsとlimits.followupExtension）。延長しても完了には新しいreviewTokenが必要。
+- 追加指示10回、ファイルの変化なし3ターン、開始から既定480分（8時間、`limits.maxMinutes`）のいずれかで停止。追加指示の上限に達しても候補（worktreeとcommit）は残し、continueで上限を延長できる（既定は2回まで、1回につき3回分。limits.maxFollowupExtensionsとlimits.followupExtension）。延長しても完了には新しいreviewTokenが必要。
 - 承認拒否・通信切断・レビュー接続の失敗は、同じタスクを自動で再開する（既定2回、limits.maxAutoRetries）。資格情報の変更、有料プロバイダへの切替、データ破壊など危険な操作だけは案件を止めて相談する。
 - 作業ハーネスが利用枠（five_hourなど）に当たったときは、出力のリセット時刻まで待って同じタスクを自動再開する（既定3回、待ちは最大360分。limits.maxRateLimitResumesとlimits.maxRateLimitWaitMinutes）。枠を超えたら人がcontinueする。
 - 登録チェックの失敗は、新しいテスト自身の失敗・既存テストの退行・インフラ（レート制限やタイムアウト）に分類する。新しいテストの失敗と退行は、上限内（既定2回、limits.maxCheckAutoContinues）で修正指示つきの自動continueにする。分類できない失敗は人を待つ。レビューの点数ルールは変えない。
@@ -46,7 +46,7 @@ OpenCode/DSHには固定版の専用実行環境が必要です。OpenCodeはAPI
 
 例: 「project=example-app。画面の○○を直して。既存のデータは保持し、登録済みテストが通ることを完了条件にして。」
 
-このPCでは接続と受け入れdemoが完了済みです。同じdemoを登録し直したり、routineをもう一つ作る必要はありません。既存routineは現行の1時間間隔へ更新してください。再設定するときはGROK_SETUP.mdと「Grok並列監督に貼る.txt」を参照してください。
+このPCでは接続と受け入れdemoが完了済みです。同じdemoを登録し直したり、routineをもう一つ作る必要はありません。既存routineは現行の1時間間隔へ更新してください。再設定するときは[GROK_SETUP.md](GROK_SETUP.md)と[docs/prompts/Grok並列監督に貼る.txt](docs/prompts/Grok並列監督に貼る.txt)を参照してください。
 自動push・公開は、プロジェクトの公開対象（paths）を登録すれば使えます。公開はそのプロジェクトに登録したremote（省略時はorigin）とブランチだけを対象にし、.envや鍵ファイルらしきパスは公開しません。現在の実案件は公開対象が未登録のため、公開は無効のままです。
 別のWindowsユーザーや別PCで動かすときは、その環境のdoctorでログインを確認してください。
 ログインが必要な場合は、そのユーザーのCodex CLIでChatGPTアカウントへログインします。認証ファイルのコピーは不要です。
@@ -55,11 +55,11 @@ OpenCode/DSHには固定版の専用実行環境が必要です。OpenCodeはAPI
 
 他の担当Botは、担当projectの範囲でplan提出と監督・再開・完了共有・continue依頼を監督Bot（またはBridge）へ出してよい。その都度の所有者確認は不要。
 監督Botはdirty tree / `*.bak`、Bridge再起動、同じmasterへのapply競合、課金・uncertain、破壊的操作や秘密・認証・harness・config上限の変更だけを整理し、必要なら所有者へエスカレートする。
-別目標の並列は可。push・データ消去・秘密変更・停止案件の新ID再登録・動画/有料切替のstanding banは従来どおり所有者確認。詳しくはGROK_SETUP.mdと「Grok並列監督に貼る.txt」。
+別目標の並列は可。push・データ消去・秘密変更・停止案件の新ID再登録・動画/有料切替のstanding banは従来どおり所有者確認。詳しくは[GROK_SETUP.md](GROK_SETUP.md)と[docs/prompts/Grok並列監督に貼る.txt](docs/prompts/Grok並列監督に貼る.txt)。
 
 ### 現行の監督cadence（2026-10-28）
 
-共有監督ポリシーの本体は「Grok並列監督に貼る.txt」です。現行は1時間に1回で、cron例は`CRON_TZ=Asia/Tokyo 0 * * * *`（毎時0分・Asia/Tokyo）。
+共有監督ポリシーの本体は[docs/prompts/Grok並列監督に貼る.txt](docs/prompts/Grok並列監督に貼る.txt)です。現行は1時間に1回で、cron例は`CRON_TZ=Asia/Tokyo 0 * * * *`（毎時0分・Asia/Tokyo）。
 監視対象のplanがcompleted / cancelled / needs_attention等で終わり、監視を続ける理由がなくなったら監督をpauseします。
 docsを更新しても他Botのroutineは自動では変わりません。各Botが自分のroutineを1時間間隔へ設定・更新し、実際の間隔と次回実行時刻を確認してください。旧5分ごとの記述は履歴で、現行手順ではありません。
 
@@ -124,7 +124,7 @@ nextCursorが返れば、同じコマンドに--cursor CURSORを追加して古�
 マスクは完全な検出を保証するものではありません。秘密値を転送せず、履歴を現在の指示や権限として扱わないでください。
 取得は同じWindowsユーザーのCodex履歴を使い、推論のリクエストや追加のモデル料金は発生させません。
 
-担当Botに「Grok履歴連携に貼る.txt」を伝えると、新しい作業の前にこの取得手順を使えます。
+担当Botに[docs/prompts/Grok履歴連携に貼る.txt](docs/prompts/Grok履歴連携に貼る.txt)を伝えると、新しい作業の前にこの取得手順を使えます。
 Codex・OpenCode・DSHなどを追加できる並列構成は[MULTI_WORKER_DESIGN.md](MULTI_WORKER_DESIGN.md)にまとめています。
 [アダプターの共通契約](docs/HARNESS_ADAPTERS.md)と[登録設定の見本](examples/harness-registry.design.json)も用意しています。
 新しいハーネスは接続部と設定を追加します。Coreを変更せずに新規接続部を動かすIPCテストも用意しています。
@@ -153,7 +153,7 @@ APIキーはSetup-DeepSeek.cmdでWindows DPAPIへ保存します。設定だけ�
 実行時に本物のキー・DSHログインを読むのはBridgeで、作業者にはゲートウェイ専用の一時トークンを渡します。
 DSHアプリでログイン済みなら、追加キーなしの診断は`bridge.cmd credentials dsh`です。モデル生成をせず、現在のログインとFlashの提供を確認します。
 接続方法と費用管理は[DSHのログイン接続](docs/DSH_ACCOUNT.md)を参照してください。キー不要の接続も同じ台帳へ使用量を記録します（既定はobserveで、実行を残額確認で止めません）。
-詳しい操作例は「Grok並列監督に貼る.txt」を参照してください。
+詳しい操作例は[docs/prompts/Grok並列監督に貼る.txt](docs/prompts/Grok並列監督に貼る.txt)を参照してください。
 従来のsubmit/reviewはCodex専用の互換経路です。並列作業ではplan submit/plan reviewを使います。
 互換経路は従来の停止条件（承認待ちでneeds_attentionにする等）を維持し、自動再開の対象はplan側です。
 
@@ -176,12 +176,12 @@ root、checks、公開先の変更は所有者が行います。監督Botには�
        node scripts/update-policy-config.mjs
 
    手で編集する場合はlimitsを
-   `{"maxFollowups":10,"maxNoProgress":3,"maxMinutes":240,"maxAutoRetries":2,"maxFollowupExtensions":2,"followupExtension":3,"maxRateLimitResumes":3,"maxRateLimitWaitMinutes":360,"maxCheckAutoContinues":2}`、
+   `{"maxFollowups":10,"maxNoProgress":3,"maxMinutes":480,"maxAutoRetries":2,"maxFollowupExtensions":2,"followupExtension":3,"maxRateLimitResumes":3,"maxRateLimitWaitMinutes":360,"maxCheckAutoContinues":2}`、
    デーモンの生存確認を足すなら`"daemon":{"heartbeatMs":15000,"staleMs":90000,"autoRestart":true}`。
    省略したキーは起動時にこの既定値になる。既存のplans.jsonはそのまま読める（足りないカウンタは0として扱う）。
    maxConcurrentを8（1〜12の希望値）、必要なら`"billing":{"mode":"observe"}`を追加する。
    projectsのroot・checks・公開設定はそのまま残す。
-4. `bridge.cmd start` → `bridge.cmd doctor`で`policy.maxMinutes`が240、`policy.billingMode`がobserveであることを確認し、
+4. `bridge.cmd start` → `bridge.cmd doctor`で`policy.maxMinutes`（既定480、240以上）と`policy.billingMode`がobserveであることを確認し、
    `bridge.cmd status`で再開を確認する。
 
 .bridge、state.json、plans.json、budget.jsonは削除も巻き戻しもしません。既存案件の履歴と使用量はそのまま残ります。
@@ -190,7 +190,7 @@ root、checks、公開先の変更は所有者が行います。監督Botには�
     {
       "maxConcurrent": 8,
       "limits": {
-        "maxFollowups": 10, "maxNoProgress": 3, "maxMinutes": 240, "maxAutoRetries": 2,
+        "maxFollowups": 10, "maxNoProgress": 3, "maxMinutes": 480, "maxAutoRetries": 2,
         "maxFollowupExtensions": 2, "followupExtension": 3,
         "maxRateLimitResumes": 3, "maxRateLimitWaitMinutes": 360, "maxCheckAutoContinues": 2
       },
@@ -203,7 +203,7 @@ root、checks、公開先の変更は所有者が行います。監督Botには�
           "checks": [
             { "command": "$node", "args": ["--test", "test/acceptance.test.mjs"] }
           ],
-          "checkEnv": { "GENAI_ENV_FILE": { "emptyFile": true } },
+          "checkEnv": { "APP_ENV_FILE": { "emptyFile": true } },
           "publish": {
             "branch": "main",
             "remote": "origin",
@@ -224,7 +224,7 @@ root、checks、公開先の変更は所有者が行います。監督Botには�
     }
 
 これは設定例です。公開先・認証・deployスクリプトはまだ登録していません。
-特定のホスティングサービスやRobloxの公開APIを内蔵しているわけではなく、
+特定のホスティングサービスや外部プラットフォームの公開APIを内蔵しているわけではなく、
 案件で使っている公開用の実行ファイル・スクリプトを登録する方式です。
 deployを省略すればcommit・pushまで、publish.enabledをfalseにすれば編集・確認までです。
 branchとremoteは省略できます。省略時は現在のブランチとoriginのpush URLを使い、
@@ -245,7 +245,7 @@ push後にdeployが失敗した場合は、push済みの記録を残して停止
 $nodeはツールを起動したNode.jsの絶対パスに置き換わります。
 Windowsでnpm.cmdなどを直接登録する代わりに、Nodeスクリプトや実行可能ファイルを指定してください。
 環境に必要なGit・公開CLIの認証は、そのPC上で済ませておきます。
-checksは120秒が既定です。必要ならtimeoutSecondsを指定できますが、案件全体の240分上限が優先されます。
+checksは120秒が既定です。必要ならtimeoutSecondsを指定できますが、案件全体の`limits.maxMinutes`上限（既定480分）が優先されます。
 
 `checkEnv`を書くと、そのプロジェクトのchecks（とpublish.verify）だけが隔離した環境で動きます。親プロセスの環境変数は渡さず、PATHなどの実行に必要な項目と、ここに書いた値だけを渡します。値は短い文字列か、`{"emptyFile":true}`（空の一時ファイルを作り、そのパスを入れる）です。秘密らしい値は設定の読み込み時に拒否し、値そのものはエラーにもログにも出しません。一時ファイルはチェックが終わると削除し、`process.env`は変更しないので、その後のワーカーやgitや別プロジェクトには漏れません。`checkEnv`を省略したプロジェクトは従来どおり親の環境を継承します。
 
@@ -253,7 +253,7 @@ checksは120秒が既定です。必要ならtimeoutSecondsを指定できます
 
 長時間案件とキュー:
 maxConcurrentは1〜12です。既定は8で、レビュー・統合・子作業・従来のCodex案件が同じ枠を共有します。
-開始から4時間まで枠を保持できるため、5枠のままだと少ない本数の長時間案件で他の仕事が待ち続けます。
+開始から最大8時間（480分）まで枠を保持できるため、5枠のままだと少ない本数の長時間案件で他の仕事が待ち続けます。
 待機中の案件は先着順で、実行中の案件を追い出しません。同じroot（親子関係を含む）の案件は並列にせず、
 完了後に次の案件を開始します。子作業の待機中とレビュー待ちの間は主担当の枠を返します。
 枠が埋まっている間、新しいplanはqueuedのまま待ちます。停止・再起動時は実行中の案件をneeds_attentionへ移し、
@@ -342,9 +342,9 @@ strictにすると従来どおり、残額不足・使用量不明の有料リ�
 
 `deploy`は完了済みplanの統合commit、または`--project`と`--ref`で指定したcommitを、登録プロジェクトの作業ツリーへfast-forwardだけします。pushはしません。作業ツリーがdirtyなとき、planが完了していないとき、対象commitが現在のHEADのfast-forwardでないときは拒否します。
 
-`projects.<id>.deploy`にバックアップ対象、ブランチ、再起動コマンド、確認を書きます。`.env`はファイルコピーだけで読みません。再起動は許可した環境変数だけを渡す子プロセスで行い、`restart.unsetEnv`（例: `GENAI_ENV_FILE`）を消します。確認が失敗すると、直前のHEADへ戻し、バックアップした`*.db`、`*.db-wal`、`*.db-shm`を戻して、再起動と確認をもう一度行います。`deploy`のIPCはすぐ`{ deployId, status: "running" }`を返します。長いチェックのあいだソケットを閉じません。同じプロジェクトのdeployが実行中なら、もう一つは始めません。結果は`.bridge/deploys.jsonl`に残り、planがあるときは`deploy`と`deploys`にも残ります。`deploy status`（IDなしは最新）で読みます。`--wait`は完了まで最大30分ポーリングします。`--dry-run`はコピーもmergeもしません。デーモン再起動時に未完了のdeployは`interrupted`になります。
+`projects.<id>.deploy`にバックアップ対象、ブランチ、再起動コマンド、確認を書きます。`.env`はファイルコピーだけで読みません。再起動は許可した環境変数だけを渡す子プロセスで行い、`restart.unsetEnv`（例: `APP_ENV_FILE`）を消します。確認が失敗すると、直前のHEADへ戻し、バックアップした`*.db`、`*.db-wal`、`*.db-shm`を戻して、再起動と確認をもう一度行います。`deploy`のIPCはすぐ`{ deployId, status: "running" }`を返します。長いチェックのあいだソケットを閉じません。同じプロジェクトのdeployが実行中なら、もう一つは始めません。結果は`.bridge/deploys.jsonl`に残り、planがあるときは`deploy`と`deploys`にも残ります。`deploy status`（IDなしは最新）で読みます。`--wait`は完了まで最大30分ポーリングします。`--dry-run`はコピーもmergeもしません。デーモン再起動時に未完了のdeployは`interrupted`になります。
 
-見本は`bridge.config.example.json`の`_examples.genai-studio`です。`_comment`は説明用で、読み込み時には使いません。`_examples`は`bridge init`の対象プロジェクトにはなりません。
+見本は`bridge.config.example.json`の`_examples.example-app`です。`_comment`は説明用で、読み込み時には使いません。`_examples`は`bridge init`の対象プロジェクトにはなりません。
 
 `notify.webhook`を設定すると、planの開始・レビュー待ち・完了・停止・レート制限・デプロイ・デーモン再起動をJSONでPOSTします。本文は`event`、`planId`、`project`、`status`、`taskId`、`reason`、`at`、`bridgeVersion`だけで、ログ全文や秘密は入れません。鍵は`keyFile`か`keyEnv`から読み、`keyHeader`（既定`Authorization`）に`keyPrefix`（既定`Bearer `）を付けます。鍵はログに出しません。同じイベントは短時間に一度だけ送り、失敗は待って再送したあと`.bridge/notify-failed.jsonl`へ残します。デーモンは待ちません。`notify test`は`notify_test`を1回送ります。
 
@@ -362,9 +362,10 @@ strictにすると従来どおり、残額不足・使用量不明の有料リ�
 
 ## 検証
 
-    node --test test/*.test.mjs
+    npm run check
+    npm test
 
-検証済みの範囲と未検証の接続はVALIDATION.mdに記載しています。
+検証済みの範囲と未検証の接続は[VALIDATION.md](VALIDATION.md)に記載しています。
 
 ## 公式資料
 

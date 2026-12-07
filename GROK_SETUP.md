@@ -1,11 +1,11 @@
 # Grok Botへの接続
 
 2026-10-21: サービスは複数ハーネス対応0.2.0へ更新済みで、Grokからの並列plan完了まで接続確認済みです。この文書のsubmit/reviewは従来のCodex専用経路です。
-並列作業には「Grok並列監督に貼る.txt」のplanコマンドを使います。主担当は既存ログインのDSH、単発の子作業はOpenCodeの無料DeepSeekです。この構成でOpenCode用のAPIキーは不要です。従来のAPIキー方式は無効のまま保持します。
+並列作業には`docs/prompts/Grok並列監督に貼る.txt`のplanコマンドを使います。主担当は既存ログインのDSH、単発の子作業はOpenCodeの無料DeepSeekです。この構成でOpenCode用のAPIキーは不要です。従来のAPIキー方式は無効のまま保持します。
 DSHログインの接続診断は`bridge.cmd credentials dsh`、現在の有効化状態は`IMPLEMENTATION_STATUS.md`で確認します。
 
-単発demoに加え、並列受け入れplan `650ee849-b4ab-4dc1-9e7f-04ce0ab48c0a`もGrok自身の完了判断でcompletedになりました。既存routine「Grok Codex Bridge 監督」は所有者の指定で再開され、jobs/plans両対応の手順へ更新済みです。当時（2026-10-21）は5分ごと・有効で、更新後12:22・12:27の成功履歴を確認しました。現行の共有監督方針は1時間に1回です（2026-10-28）。詳細はIMPLEMENTATION_STATUS.mdと`.bridge/validation/grok-connection/2026-10-21/`にあります。
-並列接続確認用`bridge-parallel-demo`の固定requestIdは登録1件で完了しています。`.bridge/grok-plan-demo.json`は準備時点の入力案内であり、submitted/modelCallsは現在の実行状態ではありません。再登録せず、確認には`plan status`を使います。「Grok並列接続テストに貼る.txt」は初回確認手順の記録です。
+単発demoに加え、並列受け入れplanもGrok自身の完了判断でcompletedになることを確認済みです。現行の共有監督方針は1時間に1回です（2026-10-28）。詳細は`IMPLEMENTATION_STATUS.md`を参照してください。
+並列接続確認用`bridge-parallel-demo`の固定requestIdは登録1件で完了します。確認には`plan status`を使います。`docs/prompts/Grok並列接続テストに貼る.txt`は初回確認手順の記録です。
 
 ## このPCで普段使う
 
@@ -13,7 +13,7 @@ PC・Grok Botアプリ・Bridgeを起動した状態で、監督Botにproject ID
 
 ## 複数Bot・低確認方針（2026-10-27）
 
-複数のGrok Botが同じBridgeを使うときの運用です。詳細な貼り付け文は「Grok並列監督に貼る.txt」にあります。
+複数のGrok Botが同じBridgeを使うときの運用です。詳細な貼り付け文は`docs/prompts/Grok並列監督に貼る.txt`にあります。
 
 - **監督Bot**: リソース管理だけを担当する。dirty tree / 未追跡 `*.bak`、Bridge再起動、同じmasterへのapply競合、課金・uncertain、破壊的操作や秘密・認証・harness・config上限の変更が起きたときだけ介入し、所有者へエスカレートする。
 - **他の担当Bot**: 担当projectの範囲なら、plan提出と監督依頼（supervise / resume / complete共有 / continue）を監督Bot（またはBridge）へ出してよい。その都度の所有者OKは不要。
@@ -21,7 +21,7 @@ PC・Grok Botアプリ・Bridgeを起動した状態で、監督Botにproject ID
 - **並列**: 別project・別目標の同時進行は可。共有master・再起動・dirtyの衝突は監督Botが直列化する。
 - **standing ban**: 動画系・有料プロバイダ切替・pushが従来の禁則に当たる場合は、所有者確認が必要。
 
-監督の共通方針は「Grok並列監督に貼る.txt」を本体とし、各Botがその本文をpasteして従います。監督Botはリソース管理を続け、他Botはそれぞれのroutineから提出と進捗共有・再開依頼を行います。衝突時の整理も監督Botが行います。
+監督の共通方針は`docs/prompts/Grok並列監督に貼る.txt`を本体とし、各Botがその本文をpasteして従います。監督Botはリソース管理を続け、他Botはそれぞれのroutineから提出と進捗共有・再開依頼を行います。衝突時の整理も監督Botが行います。
 
 ### 共有監督ポリシー（2026-10-28・現行）
 
@@ -37,7 +37,7 @@ Bridgeはほぼ手離れ。停滞時は所有者確認なしで直し再開す�
 - `plan cancel` は `needs_attention` → `cancelled` へ移せる。
 - 監督routineは回復可能なNAだけでpauseしない。completed/cancelled、または人が必要なNAだけが残ったときにpause。
 
-監視対象のplanがcompleted / cancelled / cancelled、または人が必要なneeds_attentionで終わり、監視を続ける理由がなくなったら監督をpauseします。
+監視対象のplanがcompleted / cancelled、または人が必要なneeds_attentionで終わり、監視を続ける理由がなくなったら監督をpauseします。
 
 Bridgeのdocsを更新しても他Botのroutineは自動では変わりません。各Botが自分のroutineを1時間間隔へ設定・更新し、実際の間隔と次回実行時刻を確認してください。以前の5分ごとは2026-10-21時点の履歴で、現行手順ではありません。
 
@@ -45,7 +45,7 @@ Bridgeのdocsを更新しても他Botのroutineは自動では変わりません
 
 1. WindowsのStart.cmdでサービスを起動します。
 2. Grok Botを開き、監督にするBotを選びます。
-3. Grokに貼る.txtを、そのBotの会話へ貼り付けます。
+3. `docs/prompts/Grokに貼る.txt`を、そのBotの会話へ貼り付けます。
 4. 実行先がこのWindows PCであることを確認し、最初は単発のdemoを完了させます。
 
 Grok Botの通常の作業場所はクラウドPCです。
@@ -70,14 +70,14 @@ doctorでsubscriptionLoginがfalseの場合、同じWindowsユーザーのCodex 
 ## 1件通った後の定期監督
 
 このPCでは既存routineが設定済みです。2026-10-28の共有方針では1時間間隔が現行なので、担当Botは自分のroutineを1時間へ更新します。別の環境で接続テストが成功したら、同じBotに次を依頼します。
-既存routineがある場合は重複作成せず、「Grok並列監督に貼る.txt」のjobs/plans両方の手順と1時間cadenceへ更新します。次の文章は新規作成が必要な場合の設定例です。
+既存routineがある場合は重複作成せず、`docs/prompts/Grok並列監督に貼る.txt`のjobs/plans両方の手順と1時間cadenceへ更新します。次の文章は新規作成が必要な場合の設定例です。
 
 > このBotでGrok Codex Bridgeの監督routineを作ってください。
 > 間隔は1時間（毎時0分）、タイムゾーンはAsia/Tokyoです。cronを使う場合はCRON_TZ=Asia/Tokyo 0 * * * *です。
 > 毎回、このWindows PCのローカル実行でbridge.cmd statusを呼びます。
 > Grokは判断だけを担当します。実装・調査・コマンド実行・統合・公開はDSH/Codex/OpenCodeとBridgeに任せ、自分では実行しません。
 > awaiting_reviewの案件だけ、最新の詳細を読んで元の目標の範囲でreviewしてください。
-> plansには「Grok並列監督に貼る.txt」のplan status / plan reviewを使い、最新attemptId/reviewTokenとレビュー済みcommitを照合してください。waiting_children/receiving_childrenはBridgeに任せます。
+> plansには`docs/prompts/Grok並列監督に貼る.txt`のplan status / plan reviewを使い、最新attemptId/reviewTokenとレビュー済みcommitを照合してください。waiting_children/receiving_childrenはBridgeに任せます。
 > 実行中・待機中で変化がなければ通知しないでください。
 > 完了・失敗・公開失敗・再起動など、意味のある変化を私に知らせてください。
 > 予算・課金の残額確認を毎回の手順にしないでください。新しい有料プロバイダやAPIキーを追加せず、登録済み経路だけを使います。
@@ -97,7 +97,7 @@ PCの電源・接続、Grok Botからのローカル実行、両方のサブス�
 
 ## 新しい作業の前に履歴を確認する
 
-「Grok履歴連携に貼る.txt」を担当Botに伝えてください。
+`docs/prompts/Grok履歴連携に貼る.txt`を担当Botに伝えてください。
 ローカル実行でbridge.cmd history list PROJECTを使い、対象チャットのIDを選びます。
 bridge.cmd history read PROJECT THREAD_ID --limit 3で必要なページを取得します。
 nextCursorがあるときだけ--cursorで続きを取得できます。
@@ -119,7 +119,7 @@ bridge.config.jsonのプロジェクト、テスト、公開先、公開コマ�
 bridge.cmd stop → bridge.config.jsonの更新 → bridge.cmd start → bridge.cmd statusの順で登録を反映します。
 4時間上限・同時8枠（最大12）・billing.modeへの更新手順はREADMEの「既存の設定を新方針へ更新する」にあります。
 .bridgeの状態や予算台帳は削除せず、そのまま引き継ぎます。
-実案件の登録後、別フォルダーなら同時8件（設定で最大12）、同じフォルダーなら順番に動きます。期限は240分です。
+実案件の登録後、別フォルダーなら同時8件（設定で最大12）、同じフォルダーなら順番に動きます。期限は既定480分（8時間、`limits.maxMinutes`）です。
 
 ## 対象プロジェクトのローカル実行を許可する（任意・所有者のみ）
 
@@ -178,4 +178,4 @@ Grokへの依頼ではproject=example-appを使います。例えば「example-a
 
 ## Review severity scores
 
-Reviewers score every finding 1-10 (9-10 security, data loss, secret leak, destructive; 7-8 broken acceptance or likely runtime failure; 4-6 real bug or missing test; 1-3 style, naming, minor nit). Findings scored 3 or less are stored as task.reviewNotes only: they never cause rejection, and supervisors must not ask workers to fix them. Findings scored 4 or more are handled as before (task.reviewIssues, Changes requested).
+Reviewers score every finding 1-10 (8-10 unintended spending or paid API calls, data loss/corruption, secret leak, security hole, destructive behavior, or broken feature; 6-7 wrong results/values in normal use, data inconsistency, or broken acceptance requirement; 4-5 rare edge cases, minor display mismatch, or missing edge-case test; 1-3 style, naming, comments, minor nit, or speculative concern). Findings scored 5 or less are stored as `task.reviewNotes` only: they never cause rejection, and supervisors must not ask workers to fix them. Findings scored 6 or more are blocking (`task.reviewIssues`, Changes requested).

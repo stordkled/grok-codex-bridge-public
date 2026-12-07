@@ -60,7 +60,7 @@ export function runCommand(spec, cwd, { signal, onChild, timeoutMs, env, analyze
     const append = chunk => {
       const text = chunk.toString();
       if (output.length + text.length > 16000) truncated = true;
-      output = redact((output + text).slice(-16000));
+      output = (output + text).slice(-16000);
     };
     const captures = analyzeOutput ? [openOutputCapture(), openOutputCapture()] : null;
     const discardCaptures = () => captures?.forEach(capture => capture.discard());
@@ -77,7 +77,7 @@ export function runCommand(spec, cwd, { signal, onChild, timeoutMs, env, analyze
       // `truncated` only appears when output was cut, so callers that compare
       // whole results keep the previous shape in the normal case.
       const result = { ok: code === 0 && !timedOut && !signal?.aborted, code, timedOut,
-        ...(truncated ? { truncated: true } : {}), aborted: Boolean(signal?.aborted), output };
+        ...(truncated ? { truncated: true } : {}), aborted: Boolean(signal?.aborted), output: redact(output) };
       if (captures && !result.ok) {
         let report = { complete: false, parsed: false, failures: [] };
         try {
@@ -133,7 +133,9 @@ export async function fingerprint(root, options) {
     const names = [...new Set((tracked + '\0' + untracked).split('\0').filter(Boolean))].sort();
     const hash = crypto.createHash('sha256');
     let bytes = 0;
-    if (names.length > 10000) throw new Error('Too many files to fingerprint');
+    if (names.length > 10000) {
+      const err = new Error('Too many files to fingerprint'); err.fingerprintLimit = true; throw err;
+    }
     for (const name of names) {
       const file = path.join(root, name);
       hash.update(name + '\0');
@@ -142,13 +144,17 @@ export async function fingerprint(root, options) {
       if (stat.isSymbolicLink()) hash.update(fs.readlinkSync(file));
       else if (stat.isFile()) {
         bytes += stat.size;
-        if (bytes > 64 * 1024 * 1024) throw new Error('Project is too large to fingerprint');
+        if (bytes > 64 * 1024 * 1024) {
+          const err = new Error('Project is too large to fingerprint'); err.fingerprintLimit = true; throw err;
+        }
         hash.update(fs.readFileSync(file));
       }
     }
     return hash.digest('hex');
   } catch (error) {
-    if (error?.fingerprintOverflow) throw error;
+    if (error?.fingerprintOverflow || error?.fingerprintLimit || error?.name === 'AbortError' || error?.code === 'ABORT_ERR' || options?.signal?.aborted) {
+      throw error;
+    }
     return directoryFingerprint(root);
   }
 }
@@ -159,7 +165,7 @@ function directoryFingerprint(root) {
     for (const item of fs.readdirSync(dir, { withFileTypes: true }).sort((a,b) => a.name.localeCompare(b.name))) {
       if (['.git', '.bridge', 'node_modules', '.venv'].includes(item.name)) continue;
       const rel = path.join(prefix, item.name), file = path.join(dir, item.name);
-      hash.update(rel);
+      hash.update(rel + '\0');
       if (item.isSymbolicLink()) hash.update(fs.readlinkSync(file));
       else if (item.isDirectory()) visit(file, rel);
       else if (item.isFile()) {
@@ -209,7 +215,10 @@ export async function resolvePublishTarget(project, options) {
 // Files that normally hold credentials must never be included in an automatic
 // commit, even when an owner lists a broad directory in publish.paths.
 export function secretLikePath(name) {
-  const base = String(name).replace(/\\/g, '/').split('/').pop();
+  const parts = String(name).replace(/\\/g, '/').split('/').filter(Boolean);
+  if (!parts.length) return false;
+  if (parts.some(part => /^(?:\.ssh|\.aws|\.bridge|\.git)$/i.test(part))) return true;
+  const base = parts[parts.length - 1];
   if (/\.(?:example|sample|template)$/i.test(base)) return false;
   return /^\.env(?:$|\.)/i.test(base) || /^\.(?:npmrc|netrc|pgpass)$/i.test(base) ||
     /^id_(?:rsa|dsa|ecdsa|ed25519)(?:\.pub)?$/i.test(base) || /^auth\.json$/i.test(base) ||

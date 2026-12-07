@@ -1,7 +1,7 @@
 {
   "designOnly": true,
   "schemaVersion": "bridge.registry/v1",
-  "maxConcurrent": 5,
+  "maxConcurrent": 8,
   "harnesses": {
     "codex": {
       "enabled": false,
@@ -129,7 +129,7 @@
   "limits": {
     "maxFollowups": 10,
     "maxNoProgress": 3,
-    "maxMinutes": 60
+    "maxMinutes": 480
   },
   "notes": [
     "Design example only; not loaded by the current Bridge.",

@@ -4,6 +4,26 @@
   "description": "Local Windows bridge that lets Grok Bot supervise Codex, DSH, and OpenCode.",
   "private": true,
   "license": "MIT",
+  "author": "stordkled",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/stordkled/grok-codex-bridge-public.git"
+  },
+  "homepage": "https://github.com/stordkled/grok-codex-bridge-public#readme",
+  "bugs": {
+    "url": "https://github.com/stordkled/grok-codex-bridge-public/issues"
+  },
+  "keywords": [
+    "grok",
+    "codex",
+    "opencode",
+    "dsh",
+    "windows",
+    "agent-bridge"
+  ],
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "type": "module",
   "main": "bin/bridge.mjs",
   "bin": {
@@ -15,6 +35,7 @@
     "doctor": "node bin/bridge.mjs doctor",
     "status": "node bin/bridge.mjs status",
     "help": "node bin/bridge.mjs help",
-    "test": "node --test test"
+    "check": "node scripts/check-syntax.mjs",
+    "test": "node --test \"test/*.test.mjs\""
   }
 }

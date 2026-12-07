@@ -55,6 +55,16 @@ export const processTools = {
     if (!list.length) throw new Error('Process list is unavailable');
     return list;
   },
+  async startTime(pid) {
+    if (!Number.isInteger(pid) || pid < 1) return null;
+    if (process.platform === 'win32') {
+      const cmd = `Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CreationDate.ToUniversalTime().ToString('o') } }`;
+      const text = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd]);
+      return parseProcessList(text).find(item => item.pid === pid)?.startedAt ?? null;
+    }
+    const text = await run('ps', ['-p', String(pid), '-o', 'pid=,ppid=,lstart='], { ...process.env, LC_ALL: 'C' });
+    return parseProcessList(text).find(item => item.pid === pid)?.startedAt ?? null;
+  },
   async kill(pid) {
     if (process.platform === 'win32') await run('taskkill.exe', ['/PID', String(pid), '/F']);
     else process.kill(pid, 'SIGKILL');
@@ -63,8 +73,10 @@ export const processTools = {
 
 export async function processStartTime(pid, tools = processTools) {
   if (!Number.isInteger(pid) || pid < 1) return null;
-  try { return (await tools.list()).find(item => item.pid === pid)?.startedAt ?? null; }
-  catch { return null; }
+  try {
+    if (typeof tools.startTime === 'function') return await tools.startTime(pid);
+    return (await tools.list()).find(item => item.pid === pid)?.startedAt ?? null;
+  } catch { return null; }
 }
 
 const at = value => Date.parse(value);
@@ -168,8 +180,14 @@ export class RecoveryRetries {
 // hold the PID, so a reused PID cannot pull in an unrelated process.
 export function ownedProcesses(root, snapshots) {
   const key = item => item.pid + '@' + item.startedAt;
-  const rootEntry = { pid: root.pid, startedAt: new Date(root.from).toISOString(), until: root.until };
+  const rootEntry = { pid: root.pid, startedAt: new Date(root.from).toISOString(), startedMs: root.from, until: root.until };
   const known = new Map();
+  const byPid = new Map([[rootEntry.pid, [rootEntry]]]);
+  const indexEntry = entry => {
+    let bucket = byPid.get(entry.pid);
+    if (!bucket) { bucket = []; byPid.set(entry.pid, bucket); }
+    bucket.push(entry);
+  };
   for (const { at: seenAt, list } of snapshots) {
     for (const item of list) {
       const entry = known.get(key(item));
@@ -179,11 +197,14 @@ export function ownedProcesses(root, snapshots) {
       grew = false;
       for (const item of list) {
         if (item.pid === root.pid || known.has(key(item))) continue;
+        const candidates = byPid.get(item.ppid);
+        if (!candidates) continue;
         const started = at(item.startedAt);
-        const parent = [rootEntry, ...known.values()].find(entry => entry.pid === item.ppid &&
-          started >= at(entry.startedAt) && started <= entry.until);
+        const parent = candidates.find(entry => started >= entry.startedMs && started <= entry.until);
         if (!parent) continue;
-        known.set(key(item), { pid: item.pid, startedAt: item.startedAt, until: seenAt });
+        const entry = { pid: item.pid, startedAt: item.startedAt, startedMs: started, until: seenAt };
+        known.set(key(item), entry);
+        indexEntry(entry);
         grew = true;
       }
     }

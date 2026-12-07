@@ -51,7 +51,8 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
           // so local/private destinations stay denied even when fetch is allowed.
           { action: 'webfetch', resource: '*', effect: context.readOnly ? 'deny' : 'allow' },
           ...['file:*', '*://localhost*', '*://127.*', '*://0.*', '*://10.*', '*://192.168.*', '*://169.254.*', '*://[*',
-            ...Array.from({ length: 16 }, (_, i) => '*://172.' + (16 + i) + '.*')].map(resource => ({ action: 'webfetch', resource, effect: 'deny' }))]
+            ...Array.from({ length: 16 }, (_, i) => '*://172.' + (16 + i) + '.*'),
+            ...Array.from({ length: 64 }, (_, i) => '*://100.' + (64 + i) + '.*')].map(resource => ({ action: 'webfetch', resource, effect: 'deny' }))]
       };
       // Global policy has priority over repository/agent permissions. Keep both
       // copies private to this attempt, never change the user's OpenCode config.
@@ -80,12 +81,13 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
         if (update?._meta?.['opencode/child-session']) { queue.push('approval.required', { method: 'Unregistered nested agent' }); return; }
         if (update?.sessionUpdate === 'agent_message_chunk' && update.content?.type === 'text') queue.push('message.delta', { text: update.content.text });
       });
+      const cleanupRuntime = () => { try { fs.rmSync(privateHome, { recursive: true, force: true }); } catch { /* best-effort cleanup */ } };
       try {
         await rpc.request('initialize', { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
           clientInfo: { name: 'grok-harness-bridge', version: '1.0.0' } });
         const result = await rpc.request('session/new', { cwd: context.cwd, mcpServers: [] }); sessionId = result.sessionId;
         await rpc.request('session/set_config_option', { sessionId, configId: 'model', value: modelName });
-      } catch (error) { closing = true; await rpc.close(); throw error; }
+      } catch (error) { closing = true; await rpc.close(); cleanupRuntime(); throw error; }
       return {
         handle: { adapterId: 'opencode-v2-acp', adapterVersion: '1.0.0', harnessVersion: config.installedVersion ?? config.versionPin, sessionId,
           profileFingerprint: context.profileFingerprint,
@@ -93,7 +95,7 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
         events: () => queue,
         async startTurn(request) {
           if (active) throw new Error('A turn is already running'); active = true;
-          rpc.timeoutMs = Math.max(1000, context.deadline - Date.now());
+          rpc.timeoutMs = Number.isFinite(context.deadline) ? Math.max(1000, context.deadline - Date.now()) : 60000;
           queue.turnId = request.turnId ?? crypto.randomUUID(); queue.push('turn.started');
           void rpc.request('session/prompt', { sessionId, prompt: [{ type: 'text', text: context.instructions +
             '\nThis Bridge profile permits file tools' + (context.readOnly ? ' only; web fetch is disabled in read-only/review sessions. ' : ' and webfetch only. ') +
@@ -109,8 +111,8 @@ export function createAdapter(config, { rpcFactory = options => new LineRpc(opti
             }).catch(error => { active = false; if (!closing) queue.push('turn.finished', { status: 'failed', reason: safeError(error) }); });
           return { turnId: queue.turnId };
         },
-        async cancel() { closing = true; try { rpc.notify('session/cancel', { sessionId }); } catch {} await rpc.close(); queue.end(); return { stopped: true }; },
-        async close() { closing = true; await rpc.close(); queue.end(); }
+        async cancel() { closing = true; try { rpc.notify('session/cancel', { sessionId }); } catch {} await rpc.close(); queue.end(); cleanupRuntime(); return { stopped: true }; },
+        async close() { closing = true; await rpc.close(); queue.end(); cleanupRuntime(); }
       };
     }
   };

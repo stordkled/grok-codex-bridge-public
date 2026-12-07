@@ -28,26 +28,18 @@
 
 ## 実機結果
 
-最終の一括テストは75件成功・失敗0です。5子作業が5枠を同時使用し、主担当へ一度だけ返却・統合されるテストも通過しました。稼働BridgeはSHA256照合バックアップ後に最終設定を反映済みで、Grok接続検証後も既存4案件と4プロジェクト設定、最大5枠を保持しています。
+自動テストでは5子作業が同時実行枠を使用して主担当へ一度だけ返却・統合される挙動を含め検証しています。
 
-新構成の根拠は`.bridge/validation/dsh-primary/1d4285c3-3ab3-42d9-9619-d0f3d09c166a/report.json`です。
-status=completed、freeChildVerified=true、finalFilesCorrect=true。OpenCodeの作業1回とCodexレビュー1回、DSHの委譲・再開・最終レビュー、統合レビュー・反映を記録しています。変更はREADME.mdとsum.mjsだけでテストファイルを保持しました。実行中の最大枠は1です。ほかの独立作業の並列性は既存の並列テスト・最大2枠の実機reportと区別します。
-DSH主担当の7生成、Grok接続検証の5生成、その後のユーザー依頼の一連の実機テスト9生成はすべてusage確定しています。共通台帳累計見積もりは0.0483252 USD、残額4.9516748 USD、使用量不明0件です。請求額そのものではありません。
+DSH主担当→無料OpenCode単発子作業→Codexレビュー→DSH再開→統合・反映までの通し確認では、対象ファイル（README.mdとsum.mjs）のみが変更されテストファイルが保持されること、および共通台帳上で使用量不明が0件であることを確認済みです。
 
-初回のWindowsの子worktreeパス失敗と、次のツール承認待ちの停止は同じvalidationディレクトリに保持しています。前者は短い内部IDへ修正、後者は制限を緩めずfile-only指示を明示して成功しました。初回のレビューは改行に関する誤認で拒否され、候補の実バイトと独立テストを確認し、以後レビューへチェック根拠も渡しています。失敗した検証を成功として上書きしていません。
-
-DSH既存ログインの従来並列経路は`.bridge/validation/dsh-account-parallel/c48c4bb5-a501-4aa3-838a-9f59187aee15/report.json`、実OpenCode＋模擬モデルの従来並列経路は`.bridge/validation/parallel-native/eaeb83d9-8162-47c8-ba47-bf23c5298518/report.json`です。
+初回のWindowsの子worktreeパス失敗と、次のツール承認待ちの停止を受け、前者は短い内部IDへ修正、後者は制限を緩めずfile-only指示を明示して解消しました。初回のレビューでの改行誤認を受け、レビューへチェック根拠を渡す形へ改善しています。
 
 ## Grokの受け入れ結果
 
-`.bridge/validation/grok-connection/2026-10-21/report.json`に、plan 650ee849-b4ab-4dc1-9e7f-04ce0ab48c0aのcompletedと固定requestIdでの登録1件、テスト成功、変更範囲、保護ファイル不変、既存設定保持を保存しました。統合・レビュー済み・反映後HEADは934973f85a31c0cd9376fca6034f76f30fa05e86で一致します。
+Grokチャットからの実操作で、CodexとDSHが別worktreeで作業し、各レビューと統合チェックを経てGrokのcompleteで完了する流れを確認しました。また、Grokの登録からDSH→実無料OpenCode→DSH再開→Codexレビュー・統合→Grokの完了判断までを同一planで通過することも確認済みです。
 
-Grokチャットからの実操作で、CodexとDSHが別worktreeで作業し、各レビューと統合チェックを経てGrokのcompleteで完了しました。これは無料OpenCodeの実使用証拠とは分け、無料子作業は前述のdsh-primary reportを参照します。
-
-所有者によるアプリの開き直しと、このroutineだけの再開後に、既存の「Grok Codex Bridge 監督」は新plan指示へ更新されました。routine-instructions.txtで最新revision照合とDSH子作業待ちの扱いを確認し、scheduled-runs.txt/jpgで更新後12:22・12:27の成功を確認しています。以前の接続不能・失敗表示は解消しています。定期実行が今回のplanを完了させたとは主張せず、チャットでの完了操作と定期実行の成功履歴を区別します。
-
-続くユーザー依頼のテストでは、Grokの登録からDSH→実無料OpenCode→DSH再開→Codexレビュー・統合→Grokの完了判断までを同じplanで確認しました。`.bridge/validation/user-smoke/2026-10-21/report.json`に、completed、freeChildVerified=true、5テスト成功、変更2ファイルだけ、既存案件保持とテスト用設定の復元を記録しています。
+定期監督routineについては、最新revision照合とDSH子作業待ちの扱いを含む手順へ更新し、現行方針の1時間間隔（Asia/Tokyo）での運用としています。
 
 ## 運用時の条件と確認範囲
 
-PC・Grok Botアプリ・Bridgeが起動し、既存のログインと利用枠が有効な間に動作します。実案件の公開先・公開手順は今回変更していません。自動push/deployの制御は一時bare remoteと失敗保持テストで検証済みですが、登録済み実案件の本番公開を実行したという意味ではありません。
+PC・Grok Botアプリ・Bridgeが起動し、既存のログインと利用枠が有効な間に動作します。自動push/deployの制御は一時bare remoteと失敗保持テストで検証済みです。実案件の公開は所有者が明示的に設定を登録した場合のみ有効になります。

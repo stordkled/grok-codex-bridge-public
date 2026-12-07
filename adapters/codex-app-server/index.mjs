@@ -45,6 +45,7 @@ export function createAdapter(config, { rpcFactory = options => new CodexRpc(opt
             params.turn.status === 'interrupted' ? 'cancelled' : 'failed', reason: params.turn.error?.message });
         }
       });
+      const cleanupRuntime = () => { try { fs.rmSync(runtimeHome, { recursive: true, force: true }); } catch { /* best-effort cleanup */ } };
       try {
         await rpc.initialize();
         const account = await rpc.request('account/read', { refreshToken: false });
@@ -55,7 +56,7 @@ export function createAdapter(config, { rpcFactory = options => new CodexRpc(opt
             '\nReview only this assigned task; other independent tasks may still be in progress.' };
         if (context.model.model) params.model = context.model.model;
         const result = await rpc.request('thread/start', params); threadId = result.thread.id;
-      } catch (error) { closing = true; await rpc.close(); throw error; }
+      } catch (error) { closing = true; await rpc.close(); cleanupRuntime(); throw error; }
       return {
         handle: { adapterId: 'codex-app-server', adapterVersion: '1.0.0', harnessVersion: config.installedVersion ?? config.versionPin, sessionId: threadId,
           profileFingerprint: context.profileFingerprint,
@@ -74,9 +75,9 @@ export function createAdapter(config, { rpcFactory = options => new CodexRpc(opt
         async cancel() {
           closing = true;
           if (remoteTurn && !finished) { try { await rpc.request('turn/interrupt', { threadId, turnId: remoteTurn }); } catch {} }
-          await rpc.close(); queue.end(); return { stopped: true };
+          await rpc.close(); queue.end(); cleanupRuntime(); return { stopped: true };
         },
-        async close() { closing = true; await rpc.close(); queue.end(); }
+        async close() { closing = true; await rpc.close(); queue.end(); cleanupRuntime(); }
       };
     }
   };

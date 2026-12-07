@@ -7,6 +7,8 @@ import { codexWorkerArgs } from './harness/codex-policy.mjs';
 import { requireText, rootsOverlap, redact, sanitize } from './config.mjs';
 import { fingerprint, checkProject, publishProject, publishPreflight, resolvePublishTarget, killTree } from './publish.mjs';
 import { RECOVERY_RETRY_MS, RecoveryRetries, newSpawnToken, processTools as defaultProcessTools, resolveSpawnMarker } from './core/process-recovery.mjs';
+import { readJsonFile, writeJsonAtomic } from './json-file.mjs';
+import { processAlive } from './daemon-liveness.mjs';
 
 const ACTIVE = new Set(['starting', 'running', 'awaiting_review', 'checking', 'publishing']);
 const TERMINAL = new Set(['completed', 'needs_attention', 'cancelled']);
@@ -33,9 +35,10 @@ export class Engine extends EventEmitter {
     this.fingerprint = fingerprintFn; this.check = checkFn; this.publish = publishFn;
     this.runtimes = new Map(); this.pumping = false; this.stopping = false;
     this.unconfirmed = new Map();
+    this._saveTimer = null;
     this.file = path.join(config.home, '.bridge', 'state.json');
     fs.mkdirSync(path.dirname(this.file), { recursive: true });
-    this.state = fs.existsSync(this.file) ? JSON.parse(fs.readFileSync(this.file, 'utf8')) : { version: 1, jobs: [] };
+    this.state = fs.existsSync(this.file) ? readJsonFile(this.file) : { version: 1, jobs: [] };
     const pendingSpawns = [];
     for (const job of this.state.jobs) {
       if (job.spawn?.status === 'spawning') {
@@ -43,8 +46,7 @@ export class Engine extends EventEmitter {
         pendingSpawns.push(job);
         this.unconfirmed.set(job.id, job.project); this.capacity?.recover('legacy-orphan/' + job.id);
       } else if (job.processId && !job.processStopped) {
-        let exists = true; try { process.kill(job.processId, 0); } catch (error) { exists = error.code !== 'ESRCH'; }
-        if (exists) { this.unconfirmed.set(job.id, job.project); this.capacity?.recover('legacy-orphan/' + job.id); }
+        if (processAlive(job.processId)) { this.unconfirmed.set(job.id, job.project); this.capacity?.recover('legacy-orphan/' + job.id); }
       }
       if (ACTIVE.has(job.status)) {
         job.status = 'needs_attention';
@@ -84,9 +86,16 @@ export class Engine extends EventEmitter {
     return result.outcome === 'unconfirmed';
   }
   save() {
-    const temp = this.file + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(this.state, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, this.file);
+    if (this._saveTimer) { clearTimeout(this._saveTimer); this._saveTimer = null; }
+    writeJsonAtomic(this.file, this.state, { pretty: true });
+  }
+  scheduleSave() {
+    if (this._saveTimer || this.stopping) return;
+    this._saveTimer = setTimeout(() => {
+      this._saveTimer = null;
+      try { writeJsonAtomic(this.file, this.state, { pretty: true }); } catch { /* retried on next state transition */ }
+    }, 250);
+    this._saveTimer.unref?.();
   }
   event(job, kind, detail = {}) {
     job.updatedAt = this.now();
@@ -117,15 +126,18 @@ export class Engine extends EventEmitter {
     };
   }
   hasProjectLock(root) {
-    for (const [id, project] of this.unconfirmed) {
+    for (const [id] of this.unconfirmed) {
       // An unresolved launch has no PID to test and keeps its lock.
       if (this.get(id).spawn?.status === 'spawning') continue;
-      try { process.kill(this.get(id).processId, 0); } catch (error) {
-        if (error.code === 'ESRCH') { this.unconfirmed.delete(id); this.capacity?.release('legacy-orphan/' + id); }
+      if (!processAlive(this.get(id).processId)) {
+        this.unconfirmed.delete(id); this.capacity?.release('legacy-orphan/' + id);
       }
     }
-    return this.state.jobs.some(job => (ACTIVE.has(job.status) || this.runtimes.has(job.id) || this.unconfirmed.has(job.id)) &&
-      rootsOverlap(this.config.projects[job.project].root, root));
+    return this.state.jobs.some(job => {
+      const project = this.config.projects[job.project];
+      return Boolean(project) && (ACTIVE.has(job.status) || this.runtimes.has(job.id) || this.unconfirmed.has(job.id)) &&
+        rootsOverlap(project.root, root);
+    });
   }
   submit(project, goal, requestId) {
     if (this.stopping) throw new Error('Bridge is shutting down');
@@ -161,7 +173,7 @@ export class Engine extends EventEmitter {
         const project = this.config.projects[job.project];
         if (!project) { this.attention(job, 'Registered project was removed'); continue; }
         if (this.externalProjectLock?.(project.root) || this.unconfirmed.size && this.hasProjectLock(project.root)) continue;
-        if (active.some(x => rootsOverlap(this.config.projects[x.project].root, project.root))) continue;
+        if (active.some(x => { const other = this.config.projects[x.project]; return Boolean(other) && rootsOverlap(other.root, project.root); })) continue;
         if (this.capacity && !this.capacity.acquire('legacy/' + job.id)) break;
         job.status = 'starting'; job.startedAt = this.now(); this.event(job, 'starting');
         void this.begin(job).catch(error => this.attention(job, error.message));
@@ -173,6 +185,7 @@ export class Engine extends EventEmitter {
     const runtime = { abort: new AbortController(), children: new Set(), timer: null, rpc: null };
     this.runtimes.set(job.id, runtime);
     runtime.timer = setTimeout(() => this.attention(job, 'Time limit reached'), this.config.limits.maxMinutes * 60000);
+    runtime.timer.unref?.();
     if (project.publish.enabled) {
       job.baseHead = await publishPreflight(project, this.options(job));
       // Pin the push destination at start so a remote repointed during the job
@@ -232,13 +245,16 @@ export class Engine extends EventEmitter {
     if (method === 'turn/started' && job.status === 'running') {
       job.turnId = params.turn.id; this.save();
     } else if (method === 'item/agentMessage/delta') {
-      job.response = redact((job.response + (params.delta ?? '')).slice(-32000)); this.save();
+      job.response = (job.response + redact(params.delta ?? '')).slice(-32000);
+      this.scheduleSave();
     } else if (method === 'item/completed' && params.item?.type === 'agentMessage') {
       job.response = redact(String(params.item.text ?? job.response).slice(-32000)); this.save();
     } else if (method === 'turn/diff/updated') {
-      job.diff = redact(String(params.diff ?? '').slice(-32000)); this.save();
+      job.diff = redact(String(params.diff ?? '').slice(-32000));
+      this.scheduleSave();
     } else if (method === 'turn/completed' && job.status === 'running') {
       if (job.turnId && params.turn.id !== job.turnId) return;
+      job.response = redact(job.response);
       if (params.turn.status !== 'completed') {
         this.attention(job, params.turn.error?.message ?? ('Codex turn ' + params.turn.status)); return;
       }
@@ -292,7 +308,12 @@ export class Engine extends EventEmitter {
       job.followups++; this.event(job, 'supervisor_continue', { message: text });
       // Reserve synchronously before awaiting so concurrent routine invocations cannot duplicate a turn.
       job.status = 'starting'; this.save();
-      await this.startTurn(job, 'Original user goal:\n' + job.goal + '\n\nSupervisor instruction within that goal:\n' + text);
+      try {
+        await this.startTurn(job, 'Original user goal:\n' + job.goal + '\n\nSupervisor instruction within that goal:\n' + text);
+      } catch (error) {
+        this.attention(job, error.message);
+        throw error;
+      }
     } else if (decision === 'complete') {
       requireText(message, 'completion evidence');
       job.status = 'checking'; this.event(job, 'supervisor_complete', { evidence: message });
@@ -370,6 +391,7 @@ export class Engine extends EventEmitter {
   }
   async shutdown() {
     this.stopping = true;
+    if (this._saveTimer) { clearTimeout(this._saveTimer); this._saveTimer = null; this.save(); }
     await this.recoveryRetries.close();
     await Promise.all(this.state.jobs.filter(x => ACTIVE.has(x.status) || this.runtimes.has(x.id)).map(async job => {
       if (ACTIVE.has(job.status)) {

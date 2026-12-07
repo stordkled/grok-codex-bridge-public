@@ -1,6 +1,11 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { EventEmitter, once } from 'node:events';
+import { redact } from '../config.mjs';
+import { authenticated } from '../control.mjs';
+
+const MAX_REQUEST_BYTES = 2 * 1024 * 1024;
+const MAX_RESPONSE_CHARS = 4 * 1024 * 1024;
 
 // One private authenticated gateway per job; the real provider key never reaches the worker.
 export class MeteredGateway extends EventEmitter {
@@ -19,6 +24,8 @@ export class MeteredGateway extends EventEmitter {
       const task = this.handle(req, res); this.pending.add(task);
       task.then(() => this.pending.delete(task), () => { this.pending.delete(task); res.destroy(); });
     });
+    this.server.headersTimeout = 30000;
+    this.server.requestTimeout = 300000;
   }
   async start() {
     this.server.listen(0, '127.0.0.1'); await once(this.server, 'listening');
@@ -28,14 +35,27 @@ export class MeteredGateway extends EventEmitter {
     let reservation, controller, resolvingAuthentication = false;
     const fail = (code, message) => {
       if (res.destroyed || res.writableEnded) return;
-      if (!res.headersSent) res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify({ error: { message } }));
+      if (res.headersSent) { res.end(); return; }
+      res.writeHead(code, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ error: { message: redact(message) } }));
     };
     try {
-      if (req.headers.origin || (req.headers.authorization !== 'Bearer ' + this.token && req.headers['x-api-key'] !== this.token)) return fail(403, 'Unauthorized gateway client');
+      const authOk = !req.headers.origin && (
+        authenticated(req.headers.authorization, 'Bearer ' + this.token) ||
+        authenticated(req.headers['x-api-key'], this.token)
+      );
+      if (!authOk) return fail(403, 'Unauthorized gateway client');
       const messagesProtocol = req.url === '/anthropic/v1/messages';
       if (req.method !== 'POST' || !['/v1/chat/completions', '/chat/completions', '/anthropic/v1/messages'].includes(req.url)) return fail(403, 'Only metered model requests are permitted');
-      let text = ''; for await (const chunk of req) { text += chunk; if (Buffer.byteLength(text) > 2 * 1024 * 1024) throw new Error('Provider input exceeded bridge limit'); }
-      const body = JSON.parse(text);
+      const chunks = [];
+      let totalBytes = 0;
+      for await (const chunk of req) {
+        const buf = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += buf.length;
+        if (totalBytes > MAX_REQUEST_BYTES) throw new Error('Provider input exceeded bridge limit');
+        chunks.push(buf);
+      }
+      const body = JSON.parse(Buffer.concat(chunks, totalBytes).toString('utf8'));
       if (body.model !== this.model || !Array.isArray(body.messages)) throw new Error('Unauthorized model or malformed input');
       // Do not forward harness-private session logs, plugin inventory, or attachment uploads.
       const fields = new Set(['model', 'messages', 'system', 'tools', 'tool_choice', 'stream', 'stream_options', 'max_tokens',
@@ -48,8 +68,9 @@ export class MeteredGateway extends EventEmitter {
       body.max_tokens = body.max_tokens ?? 65536;
       if (!Number.isInteger(body.max_tokens) || body.max_tokens < 1) throw new Error('Invalid output limit');
       if (body.stream && !messagesProtocol) body.stream_options = { include_usage: true };
+      const serialized = JSON.stringify(body);
       // UTF-8 byte count plus framing reserve is deliberately conservative for input token reservation.
-      const maximum = ((Buffer.byteLength(JSON.stringify(body)) * 4 + 8192) * this.rates.input + body.max_tokens * this.rates.output) / 1e6;
+      const maximum = ((Buffer.byteLength(serialized) * 4 + 8192) * this.rates.input + body.max_tokens * this.rates.output) / 1e6;
       controller = new AbortController(); this.controllers.add(controller);
       resolvingAuthentication = typeof this.key !== 'string';
       const providerHeaders = typeof this.key === 'string' ?
@@ -62,7 +83,7 @@ export class MeteredGateway extends EventEmitter {
         ...(req.headers['anthropic-beta'] ? { 'anthropic-beta': req.headers['anthropic-beta'] } : {}) } : {}) };
       const response = await this.fetch(this.upstream + (messagesProtocol ? '/anthropic/v1/messages' : '/chat/completions'), {
         method: 'POST', headers: { 'content-type': 'application/json', ...headers },
-        body: JSON.stringify(body), signal: controller.signal, redirect: 'error'
+        body: serialized, signal: controller.signal, redirect: 'error'
       });
       if (!response.ok) throw new Error('Provider request failed with HTTP ' + response.status);
       res.writeHead(response.status, { 'content-type': response.headers.get('content-type') ?? 'application/json' });
@@ -86,11 +107,14 @@ export class MeteredGateway extends EventEmitter {
         res.write(chunk);
         buffer += decoder.decode(chunk, { stream: true });
         if (body.stream) {
-          let end; while ((end = buffer.indexOf('\n')) >= 0) {
-            const line = buffer.slice(0, end); buffer = buffer.slice(end + 1); consumeLine(line);
+          let start = 0, end;
+          while ((end = buffer.indexOf('\n', start)) >= 0) {
+            consumeLine(buffer.slice(start, end));
+            start = end + 1;
           }
+          if (start > 0) buffer = buffer.slice(start);
         }
-        if (buffer.length > 4 * 1024 * 1024) throw new Error('Provider response exceeded parsing limit');
+        if (buffer.length > MAX_RESPONSE_CHARS) throw new Error('Provider response exceeded parsing limit');
       }
       buffer += decoder.decode();
       if (body.stream) {
@@ -104,7 +128,7 @@ export class MeteredGateway extends EventEmitter {
       if (reservation) this.ledger.uncertain(reservation);
       fail(502, error.message);
       if (reservation || resolvingAuthentication || /Monthly API budget|Uncertain API usage/.test(error.message)) {
-        this.emit('billing.blocked', { reason: error.message });
+        this.emit('billing.blocked', { reason: redact(error.message) });
       }
     } finally { if (controller) this.controllers.delete(controller); }
   }

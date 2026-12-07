@@ -1,6 +1,6 @@
 import fs from 'node:fs';
-import crypto from 'node:crypto';
 import { appendLog, readLogLines, DEFAULT_LOG_MAX_BYTES, DEFAULT_LOG_KEEP } from './maintenance.mjs';
+import { readJsonFile, writeJsonAtomic } from './json-file.mjs';
 
 const ACKNOWLEDGE_USAGE = 'Use deploy acknowledge DEPLOY_ID --reason TEXT';
 const UNRESOLVED_REASON = 'Daemon stopped before the deploy finished. The checkout and database may be mid-deploy or mid-rollback.';
@@ -21,7 +21,7 @@ export class DeployLog {
   load() {
     if (fs.existsSync(this.lockFile)) {
       // Unreadable lock state must stop startup rather than admit a deploy.
-      try { this.held = new Map(Object.entries(JSON.parse(fs.readFileSync(this.lockFile, 'utf8')))); }
+      try { this.held = new Map(Object.entries(readJsonFile(this.lockFile))); }
       catch { throw new Error('Deploy lock file is unreadable: ' + this.lockFile); }
     }
     for (const line of readLogLines(this.file, this.keep)) {
@@ -34,8 +34,8 @@ export class DeployLog {
   }
   remember(record) {
     if (!record?.deployId) return;
+    if (!this.byId.has(record.deployId)) this.order.push(record.deployId);
     this.byId.set(record.deployId, record);
-    if (!this.order.includes(record.deployId)) this.order.push(record.deployId);
     if (record.status === 'running') this.running.set(record.project, record.deployId);
     else if (this.running.get(record.project) === record.deployId) this.running.delete(record.project);
   }
@@ -44,9 +44,7 @@ export class DeployLog {
     this.remember(record);
   }
   writeLocks() {
-    const temp = this.lockFile + '.' + crypto.randomBytes(6).toString('hex') + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(Object.fromEntries(this.held)), { mode: 0o600 });
-    try { fs.renameSync(temp, this.lockFile); } finally { fs.rmSync(temp, { force: true }); }
+    writeJsonAtomic(this.lockFile, Object.fromEntries(this.held));
   }
   // The lock is written first, so a crash here can only leave the project locked.
   hold(id, reason = UNRESOLVED_REASON) {

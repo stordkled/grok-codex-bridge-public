@@ -1,15 +1,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
+import { readJsonFile, writeJsonAtomic } from '../json-file.mjs';
+
 export class JsonStore {
   constructor(file, initial) {
     this.file = file;
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    this.value = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : initial;
+    this.existed = fs.existsSync(file);
+    this.value = this.existed ? readJsonFile(file) : initial;
   }
   save() {
-    const temp = this.file + '.tmp';
-    fs.writeFileSync(temp, JSON.stringify(this.value, null, 2), { mode: 0o600 });
-    fs.renameSync(temp, this.file);
+    writeJsonAtomic(this.file, this.value, { pretty: true });
+    this.existed = true;
   }
 }
 export class Capacity {

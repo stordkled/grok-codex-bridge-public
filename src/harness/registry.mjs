@@ -3,7 +3,6 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import crypto from 'node:crypto';
 import { checkAdapter, checkProbe } from './contracts.mjs';
-import { positiveInt, requireText } from '../config.mjs';
 import { readJsonFile } from '../json-file.mjs';
 import { resolveHarnessRuntime } from './runtime-resolve.mjs';
 function rejectSecrets(value) {

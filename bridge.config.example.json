@@ -20,7 +20,7 @@
     "demo": {
       "root": "./examples/demo",
       "checks": [{ "command": "$node", "args": ["--test", "sum.test.mjs"] }],
-      "checkEnv": { "GENAI_ENV_FILE": { "emptyFile": true } },
+      "checkEnv": { "APP_ENV_FILE": { "emptyFile": true } },
       "publish": {
         "enabled": false,
         "verify": { "command": "$node", "args": ["-e", "process.exit(0)"] }
@@ -28,13 +28,13 @@
     }
   },
   "_examples": {
-    "_comment": "JSON has no comments. Keys named _comment are documentation and are not read. Copy genai-studio under projects only after its root exists. bridge init ignores _examples.",
-    "genai-studio": {
+    "_comment": "JSON has no comments. Keys named _comment are documentation and are not read. Copy example-app under projects only after its root exists. bridge init ignores _examples.",
+    "example-app": {
       "_comment": "One-command deploy. Copies files without reading them, fast-forwards only, restarts from a clean environment, then checks health and database invariants. A failed verify resets HEAD, restores the db files, and restarts once.",
-      "root": "C:/path/to/genai-studio",
+      "root": "C:/path/to/example-app",
       "checks": [{ "command": "$node", "args": ["--test", "test/acceptance.test.mjs"] }],
-      "knownFailures": ["tests/video-analysis-archive.test.mjs"],
-      "checkEnv": { "GENAI_ENV_FILE": { "emptyFile": true } },
+      "knownFailures": ["test/flaky-legacy.test.mjs"],
+      "checkEnv": { "APP_ENV_FILE": { "emptyFile": true } },
       "publish": { "enabled": false, "verify": { "command": "$node", "args": ["scripts/verify-deploy.mjs"] } },
       "deploy": {
         "backup": {
@@ -46,8 +46,8 @@
         "ffOnly": true,
         "preChecks": true,
         "restart": {
-          "_comment": "PowerShell 5. The child receives only an allowlisted environment, then GENAI_ENV_FILE is removed so a test env file cannot be inherited.",
-          "unsetEnv": ["GENAI_ENV_FILE"],
+          "_comment": "PowerShell 5. The child receives only an allowlisted environment, then APP_ENV_FILE is removed so a test env file cannot be inherited.",
+          "unsetEnv": ["APP_ENV_FILE"],
           "commands": [
             { "command": "powershell.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "stop.ps1"] },
             { "command": "powershell.exe", "args": ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", "start.ps1"] }
@@ -60,12 +60,12 @@
           "http": [
             { "url": "http://127.0.0.1:8000/api/health", "expectStatus": 200 },
             { "url": "http://127.0.0.1:5173/", "expectStatus": 200 },
-            { "url": "http://127.0.0.1:8000/api/settings/secrets", "expectStatus": 200, "jsonPath": "keys",
-              "expect": { "match": "name", "names": ["OPENAI_API_KEY", "ANTHROPIC_API_KEY"], "field": "set", "equals": true } }
+            { "url": "http://127.0.0.1:8000/api/status/keys", "expectStatus": 200, "jsonPath": "keys",
+              "expect": { "match": "name", "names": ["PRIMARY_API_KEY", "SECONDARY_API_KEY"], "field": "set", "equals": true } }
           ],
           "sqlite": [
-            { "file": "app.db", "query": "SELECT COUNT(*) FROM cost_events" },
-            { "file": "app.db", "query": "SELECT SUM(amount) FROM cost_events" },
+            { "file": "app.db", "query": "SELECT COUNT(*) FROM events" },
+            { "file": "app.db", "query": "SELECT SUM(amount) FROM events" },
             { "file": "app.db", "query": "PRAGMA user_version" }
           ]
         },
@@ -77,12 +77,12 @@
         "reviewer": "codex-main",
         "integrator": "codex-main",
         "branch": "main",
-        "maxMinutes": 240,
+        "maxMinutes": 480,
         "runtimeAccess": false,
         "deployOnComplete": false,
         "maxFollowupExtensions": 2,
         "followupExtension": 3,
-        "constraints": "No live paid API calls in tests. Isolate GENAI_ENV_FILE and never read the real .env. Every paid provider goes through the monthly spend stop. Never commit .env. Face-swap and reference sources may use only master characters or library images. Library delete is soft-hide only."
+        "constraints": "No live paid API calls in tests. Isolate APP_ENV_FILE and never read the real .env. Never commit .env or credentials."
       }
     },
     "notify": {

@@ -3,13 +3,12 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { redact } from './config.mjs';
-import { workerEnvironment } from './harness/contracts.mjs';
+import { workerEnvironment, WORKER_ENV_ALLOW } from './harness/contracts.mjs';
 import { git as gitCommand } from './core/workspaces.mjs';
 import { checkProject, runCommand } from './publish.mjs';
 import { openCheckEnvironment } from './core/check-env.mjs';
 import { runDetachedCommand } from './restart.mjs';
 import { processTools as defaultProcessTools, terminateWorkerTree } from './core/process-recovery.mjs';
-const CHILD_ALLOW = /^(?:PATH|PATHEXT|SystemRoot|WINDIR|COMSPEC|TEMP|TMP|USERPROFILE|HOME|HOMEDRIVE|HOMEPATH|APPDATA|LOCALAPPDATA|PROGRAMFILES|PROGRAMFILES\(X86\)|NUMBER_OF_PROCESSORS|PROCESSOR_ARCHITECTURE|LANG|LC_ALL|TERM)$/i;
 
 function requireCommand(command, projectName) {
   if (!command || typeof command.command !== 'string' || !command.command.trim() || !Array.isArray(command.args) || command.args.some(arg => typeof arg !== 'string')) {
@@ -67,7 +66,8 @@ export function normalizeDeploy(deploy, projectName) {
 export function safeSqliteQuery(query) {
   const text = String(query ?? '').trim();
   if (!text || text.includes(';')) return false;
-  return /^select\s+.+\s+from\s+[A-Za-z_][A-Za-z0-9_]*$/i.test(text) || /^pragma\s+user_version$/i.test(text);
+  if (/^pragma\s+user_version$/i.test(text)) return true;
+  return /^select\s+(?:count\(\s*(?:\*|[A-Za-z_][A-Za-z0-9_]*)\s*\)|(?:sum|min|max|avg)\(\s*[A-Za-z_][A-Za-z0-9_]*\s*\)|[A-Za-z_][A-Za-z0-9_]*)(?:\s+as\s+[A-Za-z_][A-Za-z0-9_]*)?\s+from\s+[A-Za-z_][A-Za-z0-9_]*$/i.test(text);
 }
 
 function globToRegExp(pattern) {
@@ -102,7 +102,12 @@ export function backupFiles(root, patterns) {
 }
 
 export function expandDestination(template, { project, date, desktop }) {
-  return template.replaceAll('{project}', project).replaceAll('{name}', project).replaceAll('{date}', date).replaceAll('{desktop}', desktop);
+  if (typeof project === 'string' && (project.includes('..') || /[\\/]/.test(project))) {
+    throw new Error('Invalid project identifier for backup destination');
+  }
+  const expanded = template.replaceAll('{project}', project).replaceAll('{name}', project).replaceAll('{date}', date).replaceAll('{desktop}', desktop);
+  if (expanded.split(/[\\/]/).includes('..')) throw new Error('Backup destination must not contain parent directory traversal');
+  return expanded;
 }
 
 export function restartEnvironment(restart, parent = process.env) {
@@ -114,7 +119,7 @@ export function cleanChildEnv(parent, { allow, unsetEnv = [] } = {}) {
   if (allow) {
     for (const name of allow) if (parent[name] !== undefined) env[name] = parent[name];
   } else {
-    for (const [name, value] of Object.entries(parent)) if (CHILD_ALLOW.test(name)) env[name] = value;
+    for (const [name, value] of Object.entries(parent)) if (WORKER_ENV_ALLOW.test(name)) env[name] = value;
   }
   for (const name of unsetEnv) delete env[name];
   env.GIT_TERMINAL_PROMPT = '0';
@@ -142,10 +147,11 @@ export function booleanView(value, expect) {
   return { ok: bit === expect.equals, booleans: [{ equals: bit }] };
 }
 
+const FORBIDDEN_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 function pathGet(body, jsonPath) {
   let value = body;
   for (const part of String(jsonPath).split('.')) {
-    if (value == null) return undefined;
+    if (value == null || typeof value !== 'object' || FORBIDDEN_KEYS.has(part) || !Object.hasOwn(value, part)) return undefined;
     value = value[part];
   }
   return value;
@@ -219,8 +225,10 @@ function withDatabaseSidecars(found) {
 
 function sameBytes(left, right) {
   if (fs.statSync(left).size !== fs.statSync(right).size) return false;
-  const a = fs.openSync(left, 'r'), b = fs.openSync(right, 'r');
+  const a = fs.openSync(left, 'r');
+  let b = null;
   try {
+    b = fs.openSync(right, 'r');
     const bufferA = Buffer.alloc(1024 * 1024), bufferB = Buffer.alloc(1024 * 1024);
     for (;;) {
       const readA = fs.readSync(a, bufferA, 0, bufferA.length, null);
@@ -228,7 +236,10 @@ function sameBytes(left, right) {
       if (readA !== readB || bufferA.compare(bufferB, 0, readB, 0, readA) !== 0) return false;
       if (readA === 0) return true;
     }
-  } finally { fs.closeSync(a); fs.closeSync(b); }
+  } finally {
+    fs.closeSync(a);
+    if (b !== null) fs.closeSync(b);
+  }
 }
 
 // Creates a directory that no earlier deploy or rollback has used.
@@ -611,7 +622,7 @@ export async function runDeploy({ project, projectId, deployId, plan, ref, dryRu
         for (const spec of deploy.restart.commands) {
           const result = await restartCommand(spec, root, { env, timeoutMs: (spec.timeoutSeconds ?? 120) * 1000, logDir: logDir('rollback-restart-' + record.restart.length) });
           record.restart.push({ command: spec.command, ok: Boolean(result.ok), code: result.code ?? null, detached: Boolean(result.detached), output: result.output ?? '' });
-          if (!result.ok) manual('Restart after rollback failed');
+          if (!result.ok) { manual('Restart after rollback failed'); break; }
         }
       }
       // Without a restore the app keeps writing, so the pre-deploy values no longer apply.
@@ -628,7 +639,7 @@ export async function runDeploy({ project, projectId, deployId, plan, ref, dryRu
   }
 }
 
-async function verifyAll(deploy, root, sqliteBefore, fetchImpl, querySqlite) {
+async function verifyAll(deploy, root, sqliteBefore, fetchImpl, querySqlite, retryDelayMs = 150) {
   const http = [];
   let ok = true;
   for (const check of deploy.verify.http) {
@@ -637,6 +648,9 @@ async function verifyAll(deploy, root, sqliteBefore, fetchImpl, querySqlite) {
       attempt++;
       last = await httpCheck(check, fetchImpl, deploy.verify.timeoutMs);
       if (last.ok) break;
+      if (attempt < deploy.verify.retries && retryDelayMs > 0) {
+        await new Promise(resolve => setTimeout(resolve, retryDelayMs));
+      }
     }
     http.push(last);
     if (!last.ok) ok = false;
@@ -654,15 +668,19 @@ async function verifyAll(deploy, root, sqliteBefore, fetchImpl, querySqlite) {
   return { ok, http, sqlite };
 }
 
+const MAX_VERIFY_BODY_BYTES = 1024 * 1024;
+
 async function httpCheck(check, fetchImpl, timeoutMs) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
-    const response = await fetchImpl(check.url, { signal: controller.signal });
+    const response = await fetchImpl(check.url, { signal: controller.signal, redirect: 'error' });
     const status = response.status;
     if (status !== check.expectStatus) return { ok: false, url: check.url, status, booleans: [] };
     if (!check.jsonPath) return { ok: true, url: check.url, status, booleans: [] };
-    const body = await response.json();
+    const text = await response.text();
+    if (Buffer.byteLength(text) > MAX_VERIFY_BODY_BYTES) return { ok: false, url: check.url, status, booleans: [] };
+    const body = JSON.parse(text);
     const view = booleanView(pathGet(body, check.jsonPath), check.expect);
     return { ok: view.ok, url: check.url, status, booleans: view.booleans };
   } catch { return { ok: false, url: check.url, status: null, booleans: [] }; }

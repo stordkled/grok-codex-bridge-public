@@ -8,7 +8,7 @@ Bridgeの`credentials dsh`は同じ読み取り専用診断を実行します。
 
 このPCの接続は実モデルの並列demo後に有効化済みです。主担当は`dsh-account-flash`で、light/complexの既定値もDSHです。
 DSHは[単発委譲](DSH_PRIMARY.md)を使って、無料OpenCodeへ小作業を渡せます。
-Grokへ渡す手順は[更新した並列監督手順](../Grok並列監督に貼る.txt)です。
+Grokへ渡す手順は[更新した並列監督手順](prompts/Grok並列監督に貼る.txt)です。
 
 キー不要のDSH接続には、modelの`authRef: "dsh-owner-login"`を使います。
 既存の`$DSH_HOME/.credentials.yaml`、未指定なら`%USERPROFILE%/.dsh/.credentials.yaml`を、固定版DSHの公式ライブラリで読み取ります。

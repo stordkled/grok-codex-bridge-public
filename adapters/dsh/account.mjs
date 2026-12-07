@@ -11,7 +11,8 @@ const ISSUER = 'https://platform.deepseek.com';
 
 // The grant stays in its existing owner store. No copy, migration, logout, or
 // refresh of the desktop application's credential is performed by this reader.
-export function createAccountCredential({ readRecord, attributionHeaders, clientVersion, versionSupported, fetchFn = fetch }) {
+export function createAccountCredential({ readRecord, attributionHeaders, clientVersion, versionSupported, fetchFn = fetch, catalogCacheMs = 30000, now = () => Date.now() }) {
+  let cached = null;
   return {
     kind: 'dsh-account',
     async headers({ protocol, upstream, model, signal }) {
@@ -26,9 +27,14 @@ export function createAccountCredential({ readRecord, attributionHeaders, client
       try { issuer = new URL(grant?.issuer); } catch {}
       if (record?.kind !== 'grant' || grant?.version !== 1 || typeof grant.token !== 'string' || !grant.token.trim() ||
           grant.token.startsWith('dsh_mock_') || issuer?.origin !== ISSUER || issuer.username || issuer.password) {
+        cached = null;
         throw new Error('A valid official DSH account login is required. Sign in through the DSH app.');
       }
       const headers = { ...attributionHeaders(), 'x-dsh-auth-token': grant.token };
+      const cacheKey = grant.token + '\0' + model;
+      if (catalogCacheMs > 0 && cached && cached.key === cacheKey && now() - cached.at < catalogCacheMs) {
+        return headers;
+      }
       let response, body;
       try {
         response = await fetchFn(ORIGIN + '/models', { method: 'GET', redirect: 'error',
@@ -43,6 +49,7 @@ export function createAccountCredential({ readRecord, attributionHeaders, client
       if (minimum !== undefined && (typeof minimum !== 'string' || !versionSupported(clientVersion, minimum))) {
         throw new Error('The DSH account model requires a newer verified harness version');
       }
+      if (catalogCacheMs > 0) cached = { key: cacheKey, at: now() };
       return headers;
     }
   };

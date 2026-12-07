@@ -29,7 +29,8 @@ function checkHostCommand(host, execution) {
   }
   if (typeof args.command !== 'string' || !host.commands.includes(args.command)) return 'Only the owner-registered host commands may run';
   try {
-    if (fs.realpathSync(host.root) !== host.root) return 'Runtime project root changed after registration';
+    const normalizeRoot = value => process.platform === 'win32' ? value.toLowerCase() : value;
+    if (normalizeRoot(fs.realpathSync(host.root)) !== normalizeRoot(host.root)) return 'Runtime project root changed after registration';
     const index = host.ownerLines.indexOf(args.command);
     if (index >= 0) {
       if (execution.name.toLowerCase() !== host.ownerShell) return 'Use the matching ' + host.ownerShell + ' host command';
