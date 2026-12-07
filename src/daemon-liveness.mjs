@@ -20,7 +20,7 @@ export function commandLine(pid) {
   if (!Number.isInteger(pid) || pid < 1) return '';
   if (process.platform === 'win32') {
     try {
-      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command',
+      const result = spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command',
         '(Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '").CommandLine'],
         { encoding: 'utf8', windowsHide: true, timeout: 8000 });
       return result.stdout ?? '';

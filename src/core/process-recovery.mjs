@@ -40,7 +40,7 @@ export function parseCommandList(text) {
 export const processTools = {
   async list() {
     const text = process.platform === 'win32'
-      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_LIST])
+      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', WINDOWS_LIST])
       : await run('ps', ['-A', '-o', 'pid=,ppid=,lstart='], { ...process.env, LC_ALL: 'C' });
     const list = parseProcessList(text);
     // An empty table cannot prove that a worker has exited.
@@ -49,7 +49,7 @@ export const processTools = {
   },
   async commands() {
     const text = process.platform === 'win32'
-      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', WINDOWS_COMMANDS])
+      ? await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', WINDOWS_COMMANDS])
       : await run('ps', ['-A', '-ww', '-o', 'pid=,ppid=,lstart=,args='], { ...process.env, LC_ALL: 'C' });
     const list = parseCommandList(text);
     if (!list.length) throw new Error('Process list is unavailable');
@@ -59,7 +59,7 @@ export const processTools = {
     if (!Number.isInteger(pid) || pid < 1) return null;
     if (process.platform === 'win32') {
       const cmd = `Get-CimInstance Win32_Process -Filter "ProcessId=${pid}" | ForEach-Object { if ($_.CreationDate) { '{0} {1} {2}' -f $_.ProcessId,$_.ParentProcessId,$_.CreationDate.ToUniversalTime().ToString('o') } }`;
-      const text = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd]);
+      const text = await run('powershell.exe', ['-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command', cmd]);
       return parseProcessList(text).find(item => item.pid === pid)?.startedAt ?? null;
     }
     const text = await run('ps', ['-p', String(pid), '-o', 'pid=,ppid=,lstart='], { ...process.env, LC_ALL: 'C' });

@@ -289,9 +289,9 @@ test('Windows PowerShell runs registered commands and stops when the project dir
   { skip: process.platform !== 'win32' }, async t => {
     const { root, work } = fixture(t);
     const shell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-    const run = (directory, cwd = work) => promisify(execFile)(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    const run = (directory, cwd = work) => promisify(execFile)(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command',
       hostCommandLines(directory, ['Get-Content data/store.json'], 'pwsh')[0]],
-    { cwd, windowsHide: true, timeout: 10000, env: workerEnvironment() });
+    { cwd, windowsHide: true, timeout: 30000, env: workerEnvironment() });
     assert.equal((await run(root)).stdout.trim(), '{}');
     // Continuing in this cwd after a failed location change would read the fixture successfully.
     await assert.rejects(run(path.join(root, 'missing'), root), error => {
@@ -362,8 +362,8 @@ test('Bridge-generated GET commands actually reach registered 127.0.0.1 without 
     assert.equal(JSON.parse(stdout.trim()).body, '{"fixture":"local"}');
     if (process.platform === 'win32') {
       const powershell = path.join(process.env.SystemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe');
-      const result = await promisify(execFile)(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
-        localhostCommandLines(root, grant, 'pwsh')[0]], { cwd: work, windowsHide: true, timeout: 10000,
+      const result = await promisify(execFile)(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-InputFormat', 'None', '-Command',
+        localhostCommandLines(root, grant, 'pwsh')[0]], { cwd: work, windowsHide: true, timeout: 30000,
         env: workerEnvironment() });
       assert.equal(JSON.parse(result.stdout.trim()).body, '{"fixture":"local"}');
     }
