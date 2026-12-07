@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
-import { fingerprint, killTree, resolvePublishTarget, secretLikePath, statusPaths, withinPaths } from '../publish.mjs';
+import { canonicalRealPath, fingerprint, killTree, resolvePublishTarget, secretLikePath, statusPaths, withinPaths } from '../publish.mjs';
 
 export function git(root, args, { signal, allowFailure = false, timeoutMs = 120000 } = {}) {
   return new Promise((resolve, reject) => {
@@ -44,7 +44,7 @@ export class Workspaces {
   }
   async preflight(project, options, { requireClean = true } = {}) {
     const top = await gitText(project.root, ['rev-parse', '--show-toplevel'], options);
-    if (fs.realpathSync(top).toLowerCase() !== fs.realpathSync(project.root).toLowerCase()) throw new Error('Project must be a Git repository root');
+    if (canonicalRealPath(top) !== canonicalRealPath(project.root)) throw new Error('Project must be a Git repository root');
     const dirty = statusPaths(await gitText(project.root, ['status', '--porcelain', '--untracked-files=all'], options));
     // Projects with registered publication may start with unrelated local
     // edits; the Bridge never commits or discards them.
@@ -71,9 +71,9 @@ export class Workspaces {
       gitMarker: crypto.createHash('sha256').update(fs.readFileSync(path.join(target, '.git'))).digest('hex') };
   }
   async assert(workspace) {
-    const real = fs.realpathSync(workspace.path);
+    const real = canonicalRealPath(workspace.path);
     const inside = this.bases.some(base => {
-      const relative = path.relative(fs.realpathSync(base), real);
+      const relative = path.relative(canonicalRealPath(base), real);
       return !(relative.startsWith('..') || path.isAbsolute(relative));
     });
     if (!inside) throw new Error('Workspace is outside its registered base');
@@ -81,7 +81,7 @@ export class Workspaces {
       throw new Error('Worker changed the managed Git worktree identity');
     }
     const root = await gitText(workspace.path, ['rev-parse', '--show-toplevel']);
-    if (fs.realpathSync(root).toLowerCase() !== fs.realpathSync(workspace.path).toLowerCase()) throw new Error('Git resolved a different worktree');
+    if (canonicalRealPath(root) !== canonicalRealPath(workspace.path)) throw new Error('Git resolved a different worktree');
   }
   async seal(workspace, goalId, label, expectedFingerprint) {
     await this.assert(workspace);

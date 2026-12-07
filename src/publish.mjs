@@ -253,10 +253,15 @@ export function withinPaths(name, paths) {
     return normalized === value || normalized.startsWith(value + '/');
   });
 }
+export function canonicalRealPath(value) {
+  const real = typeof fs.realpathSync.native === 'function' ? fs.realpathSync.native(value) : fs.realpathSync(value);
+  return process.platform === 'win32' ? real.toLowerCase() : real;
+}
+
 export async function publishPreflight(project, options) {
   const pub = project.publish;
   const root = await git(project.root, ['rev-parse', '--show-toplevel'], options);
-  if (fs.realpathSync(root) !== fs.realpathSync(project.root)) throw new Error('Publishing root must be the Git repository root');
+  if (canonicalRealPath(root) !== canonicalRealPath(project.root)) throw new Error('Publishing root must be the Git repository root');
   // Unrelated local edits no longer block a registered project. They stay
   // uncommitted; only publish.paths can enter the published commit. Edits that
   // already overlap the publish scope still stop before work starts.
@@ -300,7 +305,7 @@ export async function publishProject(project, { job, options, record, expectedFi
   const staged = await git(project.root, ['diff', '--cached', '--name-only'], options);
   if (staged) throw new Error('Staged files exist; publishing requires an initially empty index');
   const root = await git(project.root, ['rev-parse', '--show-toplevel'], options);
-  if (fs.realpathSync(root) !== fs.realpathSync(project.root)) throw new Error('Publishing root must be the Git repository root');
+  if (canonicalRealPath(root) !== canonicalRealPath(project.root)) throw new Error('Publishing root must be the Git repository root');
   const remoteRef = target.remoteRef;
   // A remote update/race causes a normal push failure; never force push.
   if (status) {
